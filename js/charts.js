@@ -1,0 +1,165 @@
+// Dependency-free SVG charts (works offline, tiny, touch-friendly).
+
+let uidN = 0;
+const nid = (p) => `${p}${++uidN}`;
+
+/** Smooth path through points (Catmull-Rom → cubic Bézier). */
+function curve(pts, move = true) {
+  if (!pts.length) return '';
+  let d = `${move ? 'M' : 'L'}${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+/**
+ * Line/area chart of {t, v, i} points (value and invested capital).
+ * opts: { height, axes, band, fmtY, fmtX, onHover(point|null) }
+ */
+export function lineChart(el, points, opts = {}) {
+  const { height = 170, axes = false, band = false, fmtY = String, fmtX = String, onHover } = opts;
+  if (points.length < 2) {
+    el.innerHTML = '<div class="chart-empty">Not enough data for this period</div>';
+    return;
+  }
+  const W = Math.max(el.clientWidth || 340, 200);
+  const H = height;
+  const padL = 6, padR = axes ? 50 : 6, padT = 8, padB = axes ? 20 : 6;
+
+  const t0 = points[0].t, t1 = points[points.length - 1].t;
+  let lo = Math.min(...points.map((p) => Math.min(p.v, p.i)));
+  let hi = Math.max(...points.map((p) => Math.max(p.v, p.i)));
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.1;
+  lo -= pad; hi += pad;
+
+  const X = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - padR);
+  const Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+
+  const vPts = points.map((p) => [X(p.t), Y(p.v)]);
+  const iPts = points.map((p) => [X(p.t), Y(p.i)]);
+  const gA = nid('ga'), gB = nid('gb');
+
+  let fill;
+  if (band) {
+    fill = `${curve(vPts)} ${curve([...iPts].reverse(), false)} Z`;
+  } else {
+    fill = `${curve(vPts)} L${vPts[vPts.length - 1][0].toFixed(1)},${H - padB} L${vPts[0][0].toFixed(1)},${H - padB} Z`;
+  }
+
+  let grid = '';
+  if (axes) {
+    for (let k = 0; k < 3; k++) {
+      const v = lo + ((hi - lo) * (k + 0.5)) / 3;
+      const y = Y(v);
+      grid += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" class="grid"/>`;
+      grid += `<text x="${W - padR + 6}" y="${y + 3.5}" class="axis">${fmtY(v)}</text>`;
+    }
+    for (let k = 0; k < 4; k++) {
+      const p = points[Math.round((k * (points.length - 1)) / 3)];
+      const anchor = k === 0 ? 'start' : k === 3 ? 'end' : 'middle';
+      grid += `<text x="${X(p.t)}" y="${H - 4}" text-anchor="${anchor}" class="axis">${fmtX(p.t)}</text>`;
+    }
+  }
+
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Portfolio value over time">
+      <defs>
+        <linearGradient id="${gA}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="${band ? '#8B7CFF' : '#5EEAD4'}" stop-opacity="${band ? 0.45 : 0.35}"/>
+          <stop offset="1" stop-color="${band ? '#5EEAD4' : '#5EEAD4'}" stop-opacity="${band ? 0.12 : 0}"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      <path d="${fill}" fill="url(#${gA})"/>
+      <path d="${curve(iPts)}" class="line-invested"/>
+      <path d="${curve(vPts)}" class="line-value"/>
+      <g class="cross" style="display:none">
+        <line y1="${padT}" y2="${H - padB}" class="rule"/>
+        <circle r="5" class="dot"/>
+      </g>
+    </svg>`;
+
+  if (!onHover) return;
+  const svg = el.querySelector('svg');
+  const cross = svg.querySelector('.cross');
+  const rule = cross.querySelector('.rule');
+  const dot = cross.querySelector('.dot');
+
+  const move = (ev) => {
+    const rect = svg.getBoundingClientRect();
+    const x = ((ev.clientX - rect.left) / rect.width) * W;
+    let best = 0, bd = Infinity;
+    points.forEach((p, i) => {
+      const d = Math.abs(X(p.t) - x);
+      if (d < bd) { bd = d; best = i; }
+    });
+    const p = points[best];
+    cross.style.display = '';
+    rule.setAttribute('x1', X(p.t)); rule.setAttribute('x2', X(p.t));
+    dot.setAttribute('cx', X(p.t)); dot.setAttribute('cy', Y(p.v));
+    onHover(p);
+  };
+  const leave = () => { cross.style.display = 'none'; onHover(null); };
+  svg.addEventListener('pointerdown', move);
+  svg.addEventListener('pointermove', move);
+  svg.addEventListener('pointerleave', leave);
+  svg.addEventListener('pointercancel', leave);
+  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') leave(); });
+}
+
+/** Donut of [{share, color}] */
+export function donut(slices, size = 132) {
+  const r = 46, w = 18, C = 2 * Math.PI * r;
+  let off = 0;
+  const gap = slices.length > 1 ? 2.5 : 0;
+  const arcs = slices
+    .map((s) => {
+      const len = s.share * C;
+      const el = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${s.color}" stroke-width="${w}"
+        stroke-dasharray="${Math.max(len - gap, 0.5).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+      off += len;
+      return el;
+    })
+    .join('');
+  return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" role="img" aria-label="Allocation">
+    <g transform="rotate(-90 60 60)">${arcs}</g></svg>`;
+}
+
+/** Vertical bars for monthly flows: items [{label, v}] */
+export function bars(el, items, { height = 160, fmtY = String } = {}) {
+  const W = Math.max(el.clientWidth || 340, 200);
+  const H = height, padL = 4, padR = 50, padT = 8, padB = 20;
+  const max = Math.max(0, ...items.map((i) => i.v));
+  const min = Math.min(0, ...items.map((i) => i.v));
+  const span = max - min || 1;
+  const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const bw = (W - padL - padR) / items.length;
+  const zero = Y(0);
+  let out = '';
+  for (let k = 0; k < 3; k++) {
+    const v = min + (span * (k + 0.5)) / 3;
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>
+            <text x="${W - padR + 6}" y="${Y(v) + 3.5}" class="axis">${fmtY(v)}</text>`;
+  }
+  items.forEach((it, i) => {
+    const x = padL + i * bw + bw * 0.18;
+    const w = bw * 0.64;
+    const y = Y(Math.max(it.v, 0));
+    const h = Math.max(Math.abs(Y(it.v) - zero), it.v === 0 ? 0 : 1);
+    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${it.v >= 0 ? 'url(#barGrad)' : '#FBBF24'}"/>`;
+    if (i % 2 === (items.length % 2 === 0 ? 1 : 0)) {
+      out += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${it.label}</text>`;
+    }
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Monthly contributions">
+    <defs><linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6D5DF6"/><stop offset="1" stop-color="#2DD4BF"/></linearGradient></defs>
+    ${out}</svg>`;
+}

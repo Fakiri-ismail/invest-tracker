@@ -1,17 +1,15 @@
-// Portfolio maths: average-cost positions, value series, allocation, flows.
+// Portfolio calculations for EUR transactions and wallet valuation snapshots.
 
 export const CLASSES = {
-  stocks:  { title: 'Stocks & ETFs',  color: '#8B7CFF', glyph: '↗', qty: 'Shares' },
-  crypto:  { title: 'Crypto',         color: '#FBBF24', glyph: '₿', qty: 'Units' },
-  savings: { title: 'Savings & PEA',  color: '#5EEAD4', glyph: '▣', qty: 'Units' },
-  private: { title: 'Private Market', color: '#38BDF8', glyph: '◆', qty: 'Units / parts' },
+  private: { title: 'Private Market', color: '#16834A', glyph: '◆' },
+  etf:     { title: 'ETF',            color: '#2E9C5D', glyph: '▦' },
+  stocks:  { title: 'Stocks',         color: '#57B875', glyph: '↗' },
+  crypto:  { title: 'Crypto',         color: '#E5AE24', glyph: '₿' },
 };
 
 export const KINDS = {
-  buy:       { title: 'Buy',       color: '#8B7CFF', glyph: '↓' },
-  sell:      { title: 'Sell',      color: '#FBBF24', glyph: '↑' },
-  income:    { title: 'Income',    color: '#34D399', glyph: '✦' },
-  valuation: { title: 'Valuation', color: '#38BDF8', glyph: '◇' },
+  buy:  { title: 'Buy',  color: '#16834A', glyph: '↓' },
+  sell: { title: 'Sell', color: '#E5AE24', glyph: '↑' },
 };
 
 export const RANGES = ['1M', '3M', '6M', '1Y', 'All'];
@@ -23,92 +21,75 @@ export function isoDay(date = new Date()) {
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
 }
 
-function emptyState() {
-  return { qty: 0, cost: 0, price: 0, income: 0, realized: 0 };
-}
-
-export function finishState(s) {
-  const value = s.qty * s.price;
-  const unrealized = value - s.cost;
-  return {
-    ...s,
-    value,
-    unrealized,
-    ret: s.cost > 0 ? unrealized / s.cost : 0,
-    totalGain: unrealized + s.realized + s.income,
-  };
-}
-
-/** `txs` must be sorted ascending by date. */
-export function assetState(txs, at = Date.now()) {
-  const s = emptyState();
-  for (const t of txs) {
-    if (tsOf(t.date) > at) break;
-    const fees = t.fees || 0;
-    switch (t.kind) {
-      case 'buy':
-        s.qty += t.qty;
-        s.cost += t.qty * t.price + fees;
-        s.price = t.price;
-        break;
-      case 'sell': {
-        const sold = Math.min(t.qty, s.qty);
-        const avg = s.qty > 0 ? s.cost / s.qty : 0;
-        s.realized += sold * (t.price - avg) - fees;
-        s.cost -= avg * sold;
-        s.qty -= sold;
-        if (s.qty < 1e-9) { s.qty = 0; s.cost = 0; }
-        s.price = t.price;
-        break;
-      }
-      case 'income':
-        s.income += t.qty * t.price - fees;
-        break;
-      case 'valuation':
-        s.price = t.price;
-        break;
-    }
-  }
-  return finishState(s);
-}
-
 export function cashFlow(t) {
-  const gross = t.qty * t.price;
+  const amount = t.amount || 0;
   const fees = t.fees || 0;
-  if (t.kind === 'buy') return -(gross + fees);
-  if (t.kind === 'sell' || t.kind === 'income') return gross - fees;
+  if (t.kind === 'buy') return -(amount + fees);
+  if (t.kind === 'sell') return amount - fees;
   return 0;
 }
 
 export class Portfolio {
-  constructor(assets, txs) {
+  constructor(assets, txs, valuations = []) {
     this.assets = assets;
+    this.assetById = new Map(assets.map((asset) => [asset.id, asset]));
     this.txs = [...txs].sort((a, b) => a.date.localeCompare(b.date));
-    this.byAsset = new Map(assets.map((a) => [a.id, []]));
-    for (const t of this.txs) this.byAsset.get(t.assetId)?.push(t);
+    this.valuations = [...valuations].sort((a, b) => a.date.localeCompare(b.date));
+    this.types = [...new Set(assets.map((a) => a.cls).filter(Boolean))];
   }
 
   get earliest() {
-    return this.txs.length ? tsOf(this.txs[0].date) : null;
+    const dates = [...this.txs, ...this.valuations].map((x) => tsOf(x.date));
+    return dates.length ? Math.min(...dates) : null;
   }
 
-  stateOf(asset, at = Date.now()) {
-    return assetState(this.byAsset.get(asset.id) || [], at);
+  valuationAt(at = Date.now()) {
+    let latest = null;
+    for (const valuation of this.valuations) {
+      if (tsOf(valuation.date) > at) break;
+      latest = valuation;
+    }
+    return latest;
+  }
+
+  valuesAt(at = Date.now()) {
+    return this.valuationAt(at)?.values || {};
+  }
+
+  hasTypeValuation(type, at = Date.now()) {
+    const values = this.valuationAt(at)?.values;
+    return !!values && Object.prototype.hasOwnProperty.call(values, type) && Number.isFinite(values[type]);
+  }
+
+  hasCompleteValuation(at = Date.now()) {
+    const valuation = this.valuationAt(at);
+    return !!valuation && this.types.every((type) =>
+      Object.prototype.hasOwnProperty.call(valuation.values, type) && Number.isFinite(valuation.values[type]));
+  }
+
+  flowsByType(at = Date.now()) {
+    const flows = Object.fromEntries(this.types.map((type) => [type, 0]));
+    for (const tx of this.txs) {
+      if (tsOf(tx.date) > at) break;
+      const asset = this.assetById.get(tx.assetId);
+      if (asset) flows[asset.cls] = (flows[asset.cls] || 0) + cashFlow(tx);
+    }
+    return flows;
   }
 
   summary(at = Date.now()) {
-    const out = { value: 0, invested: 0, unrealized: 0, realized: 0, income: 0 };
-    for (const a of this.assets) {
-      const s = this.stateOf(a, at);
-      out.value += s.value;
-      out.invested += s.cost;
-      out.unrealized += s.unrealized;
-      out.realized += s.realized;
-      out.income += s.income;
+    const hasValuation = this.hasCompleteValuation(at);
+    const values = this.valuesAt(at);
+    const value = this.types.reduce((sum, type) => sum + (Number(values[type]) || 0), 0);
+    let invested = 0;
+    let netFlows = 0;
+    for (const tx of this.txs) {
+      if (tsOf(tx.date) > at) break;
+      netFlows += cashFlow(tx);
+      if (tx.kind === 'buy') invested += tx.amount + (tx.fees || 0);
     }
-    out.totalGain = out.unrealized + out.realized + out.income;
-    out.ret = out.invested > 0 ? out.totalGain / out.invested : 0;
-    return out;
+    const totalGain = hasValuation ? value + netFlows : 0;
+    return { value, invested, totalGain, ret: hasValuation && invested > 0 ? totalGain / invested : 0, hasValuation };
   }
 
   rangeStart(range) {
@@ -136,35 +117,36 @@ export class Portfolio {
   }
 
   allocation() {
-    const total = this.summary().value;
+    if (!this.hasCompleteValuation()) return [];
+    const values = this.valuesAt();
+    const total = this.types.reduce((sum, type) => sum + (Number(values[type]) || 0), 0);
     if (total <= 0) return [];
-    return Object.keys(CLASSES)
-      .map((cls) => {
-        const value = this.assets
-          .filter((a) => a.cls === cls)
-          .reduce((sum, a) => sum + this.stateOf(a).value, 0);
-        return { cls, value, share: value / total };
-      })
+    return this.types
+      .map((cls) => ({ cls, value: Number(values[cls]) || 0, share: (Number(values[cls]) || 0) / total }))
       .filter((s) => s.value > 0);
   }
 
   holdings() {
-    return this.assets
-      .map((asset) => ({ asset, s: this.stateOf(asset) }))
-      .filter((h) => h.s.qty > 0 || h.s.realized !== 0)
-      .sort((a, b) => b.s.value - a.s.value);
+    const values = this.valuesAt();
+    const flows = this.flowsByType();
+    return this.types.map((cls) => {
+      const invested = this.txs
+        .filter((tx) => tx.kind === 'buy' && this.assetById.get(tx.assetId)?.cls === cls)
+        .reduce((sum, tx) => sum + tx.amount + (tx.fees || 0), 0);
+      const value = Number(values[cls]) || 0;
+      const totalGain = value + (flows[cls] || 0);
+      const hasValuation = this.hasTypeValuation(cls);
+      return {
+        asset: { name: CLASSES[cls]?.title || cls, cls },
+        s: { value, ret: hasValuation && invested > 0 ? totalGain / invested : 0, hasValuation },
+      };
+    }).sort((a, b) => b.s.value - a.s.value);
   }
 
   byClass() {
-    return Object.keys(CLASSES)
-      .map((cls) => {
-        const states = this.assets.filter((a) => a.cls === cls).map((a) => this.stateOf(a));
-        if (!states.length) return null;
-        const value = states.reduce((s, x) => s + x.value, 0);
-        const cost = states.reduce((s, x) => s + x.cost, 0);
-        return { cls, value, ret: cost > 0 ? (value - cost) / cost : 0 };
-      })
-      .filter(Boolean);
+    return this.holdings().map(({ asset, s }) => ({
+      cls: asset.cls, value: s.value, ret: s.ret, hasValuation: s.hasValuation,
+    }));
   }
 
   /** Net money moved into the portfolio per month (buys +, sells −). */
@@ -178,9 +160,7 @@ export class Portfolio {
     for (const t of this.txs) {
       const b = buckets.get(t.date.slice(0, 7));
       if (!b) continue;
-      const fees = t.fees || 0;
-      if (t.kind === 'buy') b.net += t.qty * t.price + fees;
-      else if (t.kind === 'sell') b.net -= t.qty * t.price - fees;
+      b.net -= cashFlow(t);
     }
     return [...buckets.values()];
   }
@@ -197,34 +177,29 @@ export function demoData() {
   let n = 0;
   const id = () => `demo${++n}`;
   const mk = (name, symbol, cls) => ({ id: id(), name, symbol, cls });
-  const world = mk('MSCI World ETF', 'CW8', 'stocks');
+  const world = mk('MSCI World ETF', 'CW8', 'etf');
   const apple = mk('Apple', 'AAPL', 'stocks');
   const btc = mk('Bitcoin', 'BTC', 'crypto');
-  const pea = mk('PEA', '', 'savings');
-  const life = mk('Life insurance', '', 'savings');
   const fund = mk('Private equity fund', '', 'private');
   const txs = [];
-  const add = (a, kind, qty, price, date, fees = 0) =>
-    txs.push({ id: id(), assetId: a.id, kind, qty, price, fees, date, note: '' });
+  const add = (asset, kind, amount, date, fees = 0) =>
+    txs.push({ id: id(), assetId: asset.id, kind, amount, fees, date, note: '' });
 
-  [470, 478, 474, 486, 492, 489, 501, 508, 512, 519].forEach((p, i) => add(world, 'buy', 2, p, ago(9 - i), 1));
-  add(world, 'valuation', 1, 531, ago(0, 1));
-  add(apple, 'buy', 10, 172, ago(8), 2);
-  add(apple, 'buy', 5, 185, ago(5), 2);
-  add(apple, 'sell', 4, 214, ago(2), 2);
-  add(apple, 'income', 1, 3.4, ago(1));
-  add(apple, 'valuation', 1, 228, ago(0, 1));
-  add(btc, 'buy', 0.15, 52000, ago(7), 8);
-  add(btc, 'buy', 0.10, 61000, ago(4), 6);
-  add(btc, 'valuation', 1, 88000, ago(0, 1));
-  add(pea, 'buy', 1, 6000, ago(9));
-  add(pea, 'buy', 1, 500, ago(5));
-  add(pea, 'valuation', 1, 7020, ago(0, 1));
-  add(life, 'buy', 1, 8000, ago(9));
-  add(life, 'valuation', 1, 8195, ago(3));
-  add(life, 'valuation', 1, 8310, ago(0, 1));
-  add(fund, 'buy', 5, 1000, ago(8), 25);
-  add(fund, 'valuation', 1, 1075, ago(4));
-  add(fund, 'valuation', 1, 1130, ago(0, 1));
-  return { assets: [world, apple, btc, pea, life, fund], txs };
+  add(world, 'buy', 5000, ago(9), 2);
+  add(world, 'buy', 1200, ago(5), 2);
+  add(apple, 'buy', 2400, ago(8), 2);
+  add(apple, 'sell', 500, ago(2), 2);
+  add(btc, 'buy', 3200, ago(7), 8);
+  add(btc, 'buy', 1800, ago(4), 6);
+  add(fund, 'buy', 5000, ago(8), 25);
+
+  return {
+    assets: [world, apple, btc, fund],
+    txs,
+    valuations: [{
+      id: id(),
+      date: ago(0, 1),
+      values: { etf: 6750, stocks: 2200, crypto: 5600, private: 5650 },
+    }],
+  };
 }

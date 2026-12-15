@@ -37,38 +37,50 @@ function rangePicker(active, attr) {
   ).join('')}</div>`;
 }
 
+const classInfo = (cls) => CLASSES[cls] || { title: cls, color: '#2E9C5D', glyph: '◆' };
+const ALLOCATION_COLORS = {
+  private: '#16834A',
+  etf: '#E5AE24',
+  stocks: '#3478C7',
+  crypto: '#8A63C7',
+};
+const CUSTOM_ALLOCATION_COLORS = ['#D96B4B', '#28A598', '#C85584', '#82963A'];
+
+function assetTypes(assets) {
+  const present = new Set(assets.map((asset) => asset.cls).filter(Boolean));
+  return [
+    ...Object.keys(CLASSES).filter((type) => present.has(type)),
+    ...[...present].filter((type) => !CLASSES[type]),
+  ];
+}
+
 function holdingRow({ asset, s }) {
-  const c = CLASSES[asset.cls];
+  const c = classInfo(asset.cls);
   return `<div class="row">
     ${icon(c.glyph, c.color)}
-    <div class="grow"><div class="t">${esc(asset.name)}</div><div class="muted small">${esc(asset.symbol || c.title)}</div></div>
-    <div class="right"><div class="t num">${F.money(s.value)}</div>
-      <div class="small bold ${gainClass(s.ret)}">${F.pctSigned(s.ret)}</div></div>
+    <div class="grow"><div class="t">${esc(c.title)}</div><div class="muted small">Wallet valuation</div></div>
+    <div class="right"><div class="t num">${s.hasValuation ? F.money(s.value) : 'Not valued'}</div>
+      <div class="small bold ${gainClass(s.ret)}">${s.hasValuation ? F.pctSigned(s.ret) : '—'}</div></div>
   </div>`;
 }
 
 function txRow(t, asset) {
   const k = KINDS[t.kind];
-  let right;
-  if (t.kind === 'valuation') {
-    right = `<div class="t num">${F.money(t.price)}</div><div class="muted small">new price</div>`;
-  } else {
-    const cf = cashFlow(t);
-    right = `<div class="t num ${cf >= 0 ? 'pos' : ''}">${F.signed(cf)}</div>` +
-      (t.kind === 'income' ? '' : `<div class="muted small">${F.num(t.qty)} × ${F.money(t.price)}</div>`);
-  }
+  const cf = cashFlow(t);
+  const c = classInfo(asset?.cls);
   return `<button class="row tx" data-edit="${t.id}">
     ${icon(k.glyph, k.color)}
     <div class="grow"><div class="t">${esc(asset?.name ?? 'Unknown')}</div>
-      <div class="muted small">${k.title} · ${F.date(t.date)}</div></div>
-    <div class="right">${right}</div>
+      <div class="muted small">${esc(c.title)} · ${k.title} · ${F.date(t.date)}</div></div>
+    <div class="right"><div class="t num">${F.money(t.amount)}</div>
+      <div class="muted small">cash flow ${F.signed(cf)}</div></div>
   </button>`;
 }
 
 // ---- Views -----------------------------------------------------------------
 
 function renderOverview(p) {
-  const { assets, txs } = store.get();
+  const { assets } = store.get();
   if (!assets.length) {
     return `<div class="card empty">
       <div class="empty-ico">◔</div>
@@ -81,6 +93,12 @@ function renderOverview(p) {
   const s = p.summary();
   const holdings = p.holdings();
   const alloc = p.allocation();
+  const allocationColors = new Map();
+  let customColorIndex = 0;
+  for (const { cls } of alloc) {
+    allocationColors.set(cls, ALLOCATION_COLORS[cls] ??
+      CUSTOM_ALLOCATION_COLORS[customColorIndex++ % CUSTOM_ALLOCATION_COLORS.length]);
+  }
   const recent = [...p.txs].reverse().slice(0, 4);
   const byId = new Map(assets.map((a) => [a.id, a]));
 
@@ -90,30 +108,29 @@ function renderOverview(p) {
     <div class="muted" id="hero-label">Total portfolio</div>
     <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
     <div class="chip ${gainClass(s.totalGain)}">${s.totalGain >= 0 ? '↗' : '↘'} ${F.signed(s.totalGain)} · ${F.pctSigned(s.ret)}</div>
+    ${s.hasValuation ? '' : '<p class="muted small" style="margin-top:8px">Update Wallet Valuation to record current values.</p>'}
     <div id="hero-chart" class="chart"></div>
-    <div class="legend small muted"><span><i style="background:#5EEAD4"></i>Value</span><span><i class="dash"></i>Invested</span></div>
+    <div class="legend small muted"><span><i style="background:#18864B"></i>Wallet value</span><span><i class="dash"></i>Invested</span></div>
     ${rangePicker(ui.heroRange, 'hr')}
   </section>
 
   <div class="grid2">
-    ${statCard('Invested', F.money(s.invested), '↓', '#8B7CFF')}
-    ${statCard('Gain', F.signed(s.totalGain), '↗', '#34D399', gainClass(s.totalGain))}
-    ${statCard('Income', F.money(s.income), '✦', '#FBBF24')}
-    ${statCard('Realized', F.signed(s.realized), '✓', '#38BDF8', gainClass(s.realized))}
+    ${statCard('Invested', F.money(s.invested), '↓', '#16834A')}
+    ${statCard('Total return', F.signed(s.totalGain), '↗', '#57B875', gainClass(s.totalGain))}
   </div>
 
   <section class="card">
     <h3>Allocation</h3>
-    <div class="alloc">
-      ${donut(alloc.map((a) => ({ share: a.share, color: CLASSES[a.cls].color })))}
+    ${alloc.length ? `<div class="alloc">
+      ${donut(alloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
       <ul class="legend-list">${alloc
-        .map((a) => `<li><i style="background:${CLASSES[a.cls].color}"></i><span class="grow">${CLASSES[a.cls].title}</span><b class="num">${F.pct(a.share)}</b></li>`)
+        .map((a) => `<li><i style="background:${allocationColors.get(a.cls)}"></i><span class="grow">${esc(classInfo(a.cls).title)}</span><b class="num">${F.pct(a.share)}</b></li>`)
         .join('')}</ul>
-    </div>
+    </div>` : '<p class="muted small">Record a wallet valuation for all asset types to see allocation.</p>'}
   </section>
 
   <section class="card">
-    <div class="head"><h3>Holdings</h3><span class="muted small">${holdings.length} positions</span></div>
+    <div class="head"><h3>Wallet by asset type</h3><span class="muted small">${holdings.length} types</span></div>
     ${holdings.slice(0, 6).map(holdingRow).join('')}
   </section>
 
@@ -128,7 +145,8 @@ function filteredTxs(p) {
   const byId = new Map(store.get().assets.map((a) => [a.id, a]));
   return [...p.txs]
     .reverse()
-    .filter((t) => (ui.filter === 'all' || t.kind === ui.filter) && (!q || (byId.get(t.assetId)?.name || '').toLowerCase().includes(q)))
+    .filter((t) => (ui.filter === 'all' || t.kind === ui.filter) &&
+      (!q || `${byId.get(t.assetId)?.name || ''} ${byId.get(t.assetId)?.cls || ''} ${t.note || ''}`.toLowerCase().includes(q)))
     .map((t) => ({ t, a: byId.get(t.assetId) }));
 }
 
@@ -154,7 +172,7 @@ function renderActivity(p) {
     .map((k) => `<button class="pill ${ui.filter === k ? 'on' : ''}" data-filter="${k}">${k === 'all' ? 'All' : KINDS[k].title}</button>`)
     .join('');
   return `
-    <input id="search" class="search" type="search" placeholder="Search an asset" value="${esc(ui.search)}" autocomplete="off" />
+    <input id="search" class="search" type="search" placeholder="Search an asset or detail" value="${esc(ui.search)}" autocomplete="off" />
     <div class="pills">${chips}</div>
     <div id="activity-list">${activityList(p)}</div>`;
 }
@@ -163,7 +181,7 @@ function renderAnalytics(p) {
   if (!store.get().assets.length) {
     return `<div class="card empty"><div class="empty-ico">▥</div><h2>No data yet</h2><p class="muted">Add transactions to unlock analytics.</p></div>`;
   }
-  const s = p.summary();
+  const summary = p.summary();
   const holdings = p.holdings();
   const lo = Math.min(0, ...holdings.map((h) => h.s.ret));
   const hi = Math.max(0, ...holdings.map((h) => h.s.ret));
@@ -178,7 +196,7 @@ function renderAnalytics(p) {
         <div class="small perf-name">${esc(asset.name)}</div>
         <div class="perf-track"><i class="zero" style="left:${zero}%"></i>
           <b class="${st.ret >= 0 ? 'bg-pos' : 'bg-neg'}" style="left:${left}%;width:${Math.max(w, 0.8)}%"></b></div>
-        <div class="small num bold ${gainClass(st.ret)} perf-val">${F.pctSigned(st.ret)}</div>
+        <div class="small num bold ${gainClass(st.ret)} perf-val">${st.hasValuation ? F.pctSigned(st.ret) : '—'}</div>
       </div>`;
     })
     .join('');
@@ -186,12 +204,9 @@ function renderAnalytics(p) {
   return `
   <section class="card">
     <h3>Total return</h3>
-    <div class="bigpct ${gainClass(s.ret)}">${F.pctSigned(s.ret)} <span class="muted small">on ${F.money(s.invested)} invested</span></div>
-    <div class="mini3">
-      <div><i style="background:#8B7CFF"></i><div class="muted small">Unrealized</div><b class="num small">${F.signed(s.unrealized)}</b></div>
-      <div><i style="background:#38BDF8"></i><div class="muted small">Realized</div><b class="num small">${F.signed(s.realized)}</b></div>
-      <div><i style="background:#FBBF24"></i><div class="muted small">Income</div><b class="num small">${F.signed(s.income)}</b></div>
-    </div>
+    <div class="bigpct ${gainClass(summary.ret)}">${F.pctSigned(summary.ret)}
+      <span class="muted small">${F.signed(summary.totalGain)} on ${F.money(summary.invested)} bought</span></div>
+    ${summary.hasValuation ? '' : '<p class="muted small">Update Wallet Valuation for all current asset types to calculate return.</p>'}
   </section>
 
   <section class="card">
@@ -201,19 +216,19 @@ function renderAnalytics(p) {
   </section>
 
   <section class="card">
-    <h3>Return by asset</h3>
-    ${perf || '<p class="muted small">No open positions.</p>'}
+    <h3>Return by asset type</h3>
+    ${perf || '<p class="muted small">No asset types yet.</p>'}
   </section>
 
   <section class="card">
-    <h3>By asset class</h3>
-    ${p.byClass().map((c) => `<div class="row">${icon(CLASSES[c.cls].glyph, CLASSES[c.cls].color)}
-      <div class="grow"><div class="t">${CLASSES[c.cls].title}</div><div class="muted small">${F.money(c.value)}</div></div>
-      <div class="t num ${gainClass(c.ret)}">${F.pctSigned(c.ret)}</div></div>`).join('')}
+    <h3>Wallet values by type</h3>
+    ${p.byClass().map((c) => `<div class="row">${icon(classInfo(c.cls).glyph, classInfo(c.cls).color)}
+      <div class="grow"><div class="t">${esc(classInfo(c.cls).title)}</div><div class="muted small">${c.hasValuation ? F.money(c.value) : 'Not valued'}</div></div>
+      <div class="t num ${gainClass(c.ret)}">${c.hasValuation ? F.pctSigned(c.ret) : '—'}</div></div>`).join('')}
   </section>
 
   <section class="card">
-    <div class="head"><h3>Monthly contributions</h3><span class="muted small">last 12 months</span></div>
+    <div class="head"><h3>Monthly net cash flow</h3><span class="muted small">last 12 months</span></div>
     <div id="flow-chart" class="chart"></div>
   </section>`;
 }
@@ -248,7 +263,6 @@ function syncLine() {
 
 function renderSettings() {
   const { settings } = store.get();
-  const cur = ['EUR', 'USD', 'GBP', 'CHF', 'CAD'];
   const cid = cloud.clientId();
   const connected = cloud.isConnected();
   const lastBackup = settings.lastBackupAt ? F.date(new Date(settings.lastBackupAt)) : 'never';
@@ -293,8 +307,7 @@ function renderSettings() {
   </section>
   <section class="card">
     <h3>Currency</h3>
-    <select id="currency" class="field">${cur.map((c) => `<option ${c === settings.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <p class="muted small">Display only. Amounts are not converted.</p>
+    <p class="muted small">All transactions, fees, and wallet valuations are recorded in EUR (€).</p>
   </section>
   <section class="card">
     <h3>Your data</h3>
@@ -316,8 +329,8 @@ function renderSettings() {
 const TITLES = { overview: 'InvestTrack', activity: 'Transactions', analytics: 'Analytics', settings: 'Settings' };
 
 function render() {
-  const { assets, txs } = store.get();
-  const p = new Portfolio(assets, txs);
+  const { assets, txs, valuations } = store.get();
+  const p = new Portfolio(assets, txs, valuations);
   $('#title').textContent = TITLES[ui.tab];
   document.querySelectorAll('[data-tab]').forEach((b) => {
     const on = b.dataset.tab === ui.tab;
@@ -326,6 +339,7 @@ function render() {
   });
   $('#gear').hidden = ui.tab === 'settings';
   $('#add').hidden = ui.tab === 'settings';
+  $('#wallet-value').hidden = ui.tab === 'settings';
 
   view.innerHTML =
     ui.tab === 'overview' ? renderOverview(p)
@@ -368,16 +382,54 @@ const parseNum = (s) => {
   const n = Number(String(s).trim().replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(n) ? n : 0;
 };
+const validNum = (s) => {
+  const raw = String(s).trim().replace(/\s/g, '').replace(',', '.');
+  return raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0;
+};
 
 function openSheet(tx = null) {
   const data = store.get();
-  const hasAssets = data.assets.length > 0;
+  const types = [...new Set([...Object.keys(CLASSES), ...assetTypes(data.assets)])];
+  const txAsset = tx ? data.assets.find((asset) => asset.id === tx.assetId) : null;
+  const lastTx = data.txs[data.txs.length - 1];
+  const lastTxAsset = data.assets.find((asset) => asset.id === lastTx?.assetId);
   const f = {
     kind: tx?.kind ?? 'buy',
-    assetId: tx?.assetId ?? (hasAssets ? data.assets[0].id : '__new'),
-    cls: 'stocks',
+    cls: txAsset?.cls || lastTxAsset?.cls || 'stocks',
+    assetId: tx?.assetId ?? lastTxAsset?.id ?? data.assets.find((asset) => asset.cls === 'stocks')?.id ?? '__new',
     date: tx?.date ?? isoDay(),
   };
+  const netPurchasedAmount = (assetId, txs = data.txs) => txs.reduce((sum, transaction) => {
+    if (transaction.assetId !== assetId || transaction.date > isoDay()) return sum;
+    return sum + (transaction.kind === 'buy' ? transaction.amount : -transaction.amount);
+  }, 0);
+  const heldAssets = () => data.assets.filter((asset) => netPurchasedAmount(asset.id) > 0);
+  const assetsForType = (cls, kind = f.kind) => data.assets.filter((asset) =>
+    asset.cls === cls && (kind !== 'sell' || tx || netPurchasedAmount(asset.id) > 0));
+  const typesForKind = (kind) => {
+    if (kind !== 'sell') return types;
+    if (tx) return txAsset ? [txAsset.cls] : [];
+    return [...new Set(heldAssets().map((asset) => asset.cls))];
+  };
+  const typeOptions = (kind, selectedType) => {
+    const availableTypes = typesForKind(kind);
+    return `${availableTypes.map((type) => `<option value="${esc(type)}" ${type === selectedType ? 'selected' : ''}>${esc(classInfo(type).title)}</option>`).join('')}
+      ${kind === 'buy' && !tx ? '<option value="__custom">+ Add custom asset type…</option>' : ''}
+      ${kind === 'sell' && !availableTypes.length ? '<option value="" selected disabled>No assets available to sell</option>' : ''}`;
+  };
+  const assetOptions = (cls, selectedId, kind = f.kind) => {
+    const availableAssets = assetsForType(cls, kind);
+    const selected = availableAssets.some((asset) => asset.id === selectedId)
+      ? selectedId
+      : availableAssets[0]?.id ?? (kind === 'buy' && !tx ? '__new' : '');
+    return `${availableAssets.map((asset) => `<option value="${esc(asset.id)}" ${asset.id === selected ? 'selected' : ''}>${esc(asset.name)}</option>`).join('')}
+      ${kind === 'buy' && !tx ? `<option value="__new" ${selected === '__new' ? 'selected' : ''}>+ Add a new asset name…</option>` : ''}
+      ${kind === 'sell' && !availableAssets.length ? '<option value="" selected disabled>No assets available to sell</option>' : ''}`;
+  };
+  const initialCls = f.cls;
+  const initialAsset = data.assets.find((asset) => asset.id === f.assetId);
+  const initialAssetId = initialAsset?.cls === initialCls ? initialAsset.id : f.kind === 'buy' && !tx ? '__new' : '';
+  let addingAsset = !tx && f.kind === 'buy' && initialAssetId === '__new';
 
   sheetRoot.innerHTML = `
   <div class="scrim" data-close></div>
@@ -390,30 +442,25 @@ function openSheet(tx = null) {
     <div class="sheet-body">
       <div class="seg" id="kind-seg">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-kind="${k}" class="${k === f.kind ? 'on' : ''}">${v.title}</button>`).join('')}</div>
 
-      <label class="lbl">Asset</label>
-      <select id="asset" class="field" ${tx ? 'disabled' : ''}>
-        ${data.assets.map((a) => `<option value="${a.id}" ${a.id === f.assetId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
-        ${tx ? '' : `<option value="__new" ${f.assetId === '__new' ? 'selected' : ''}>+ New asset…</option>`}
+      <label class="lbl" for="cls">Asset Type</label>
+      <select id="cls" class="field" ${tx ? 'disabled' : ''}>
+        ${typeOptions(f.kind, initialCls)}
       </select>
-      <div id="new-asset" hidden>
-        <input id="name" class="field" placeholder="Name (e.g. MSCI World ETF)" maxlength="60" autocomplete="off" />
-        <input id="symbol" class="field" placeholder="Ticker / reference (optional)" maxlength="20" autocomplete="off" />
-        <select id="cls" class="field">${Object.entries(CLASSES).map(([k, v]) => `<option value="${k}">${v.title}</option>`).join('')}</select>
-      </div>
-
+      <input id="custom-type" class="field" placeholder="Custom asset type" maxlength="40" autocomplete="off" hidden />
+      <label id="asset-name-label" class="lbl" for="asset-select">Name</label>
+      <select id="asset-select" class="field" ${tx ? 'disabled' : ''}>${assetOptions(initialCls, initialAssetId)}</select>
+      <input id="asset-new-name" class="field" placeholder="New asset name" maxlength="60" autocomplete="off" aria-label="New asset name" ${addingAsset ? '' : 'hidden'} />
+      <p id="sell-empty" class="muted small" hidden>No assets are currently available to sell. Add a Buy transaction first.</p>
+      <label class="lbl" for="amount">Amount (€)</label>
+      <input id="amount" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" />
       <div class="two">
-        <div id="qty-wrap"><label class="lbl" id="qty-lbl">Quantity</label><input id="qty" class="field" inputmode="decimal" placeholder="0" /></div>
-        <div><label class="lbl" id="price-lbl">Price per unit</label><input id="price" class="field" inputmode="decimal" placeholder="0" /></div>
-      </div>
-      <div class="two">
-        <div id="fees-wrap"><label class="lbl">Fees / taxes</label><input id="fees" class="field" inputmode="decimal" placeholder="0" /></div>
+        <div><label class="lbl" for="fees">Fees (€)</label><input id="fees" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" /></div>
         <div><label class="lbl">Date</label><input id="date" class="field" type="date" max="${isoDay()}" value="${f.date}" /></div>
       </div>
-      <label class="lbl">Note</label>
-      <input id="note" class="field" placeholder="Optional" maxlength="120" />
+      <label class="lbl" for="note">Additional Details</label>
+      <textarea id="note" class="field" placeholder="Optional notes or other details" maxlength="500" rows="3"></textarea>
 
-      <div id="total" class="total" hidden><span class="muted">Total</span><b id="total-v" class="num"></b></div>
-      <p id="hint" class="muted small" hidden>Use a valuation to update the current price of a savings account, life-insurance fund or private-market holding without buying or selling.</p>
+      <div id="total" class="total" hidden><span class="muted">Net cash flow</span><b id="total-v" class="num"></b></div>
       ${tx ? '<button type="button" class="btn danger wide" id="del">Delete transaction</button>' : ''}
     </div>
   </form>`;
@@ -422,48 +469,88 @@ function openSheet(tx = null) {
   const g = (id) => $('#' + id, form);
 
   if (tx) {
-    g('price').value = String(tx.price);
-    g('qty').value = tx.kind === 'income' || tx.kind === 'valuation' ? '' : String(tx.qty);
+    g('amount').value = String(tx.amount);
     g('fees').value = tx.fees ? String(tx.fees) : '';
     g('note').value = tx.note || '';
   }
 
-  const currentClass = () =>
-    g('asset').value === '__new' ? g('cls').value : data.assets.find((a) => a.id === g('asset').value)?.cls ?? 'stocks';
-
   function sync() {
-    const isNew = g('asset').value === '__new';
-    g('new-asset').hidden = !isNew;
-    g('qty-wrap').hidden = !(f.kind === 'buy' || f.kind === 'sell');
-    g('fees-wrap').hidden = f.kind === 'valuation';
-    g('qty-lbl').textContent = CLASSES[currentClass()].qty;
-    g('price-lbl').textContent = f.kind === 'income' ? 'Amount received' : f.kind === 'valuation' ? 'New price per unit' : 'Price per unit';
-    g('hint').hidden = f.kind !== 'valuation';
-
-    const qty = parseNum(g('qty').value), price = parseNum(g('price').value), fees = parseNum(g('fees').value);
-    const trade = f.kind === 'buy' || f.kind === 'sell';
-    g('total').hidden = !(trade && qty > 0 && price > 0);
-    g('total-v').textContent = F.money(qty * price + (f.kind === 'buy' ? fees : -fees));
-
-    const assetOk = isNew ? g('name').value.trim().length > 0 : !!g('asset').value;
-    g('save').disabled = !(assetOk && price > 0 && (!trade || qty > 0));
+    const customType = !tx && g('cls').value === '__custom';
+    g('custom-type').hidden = !customType;
+    const cls = customType ? g('custom-type').value.trim() : g('cls').value;
+    const selectedAsset = data.assets.find((asset) => asset.id === g('asset-select').value && asset.cls === cls);
+    const amountText = g('amount').value.trim();
+    const feeText = g('fees').value.trim();
+    const amount = parseNum(amountText);
+    const fees = parseNum(feeText);
+    const amountOk = amountText !== '' && amount > 0;
+    const feesOk = feeText === '' || validNum(feeText);
+    const name = addingAsset ? g('asset-new-name').value.trim() : selectedAsset?.name ?? '';
+    g('asset-new-name').hidden = !addingAsset;
+    g('asset-name-label').htmlFor = addingAsset ? 'asset-new-name' : 'asset-select';
+    const sellAssetAvailable = tx
+      ? f.kind === tx.kind || netPurchasedAmount(tx.assetId, data.txs.filter((transaction) => transaction.id !== tx.id)) > 0
+      : !!selectedAsset && assetsForType(cls).some((asset) => asset.id === selectedAsset.id);
+    const assetOk = !!name && !!cls && (addingAsset
+      ? !tx && f.kind === 'buy'
+      : !!selectedAsset && (f.kind !== 'sell' || sellAssetAvailable));
+    g('sell-empty').hidden = tx || f.kind !== 'sell' || heldAssets().length > 0;
+    g('total').hidden = !amountOk;
+    g('total-v').textContent = F.money(amount + (f.kind === 'buy' ? fees : -fees));
+    g('save').disabled = !(assetOk && amountOk && feesOk && !!g('date').value);
   }
 
   form.addEventListener('input', sync);
-  g('asset').addEventListener('change', sync);
+  g('asset-select').addEventListener('change', () => {
+    addingAsset = !tx && f.kind === 'buy' && g('asset-select').value === '__new';
+    g('asset-new-name').value = '';
+    sync();
+    if (addingAsset) g('asset-new-name').focus();
+  });
+  g('cls').addEventListener('change', () => {
+    const cls = g('cls').value;
+    const selectedId = assetsForType(cls)[0]?.id ?? (f.kind === 'buy' ? '__new' : '');
+    g('asset-select').innerHTML = assetOptions(cls, selectedId);
+    g('asset-select').value = selectedId;
+    addingAsset = !tx && f.kind === 'buy' && selectedId === '__new';
+    g('asset-new-name').value = '';
+    sync();
+  });
   g('kind-seg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-kind]');
     if (!b) return;
+    const previousType = g('cls').value;
+    const previousName = addingAsset
+      ? g('asset-new-name').value.trim()
+      : data.assets.find((asset) => asset.id === g('asset-select').value)?.name ?? '';
     f.kind = b.dataset.kind;
+    addingAsset = false;
     g('kind-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    const availableTypes = typesForKind(f.kind);
+    const selectedType = availableTypes.includes(previousType)
+      ? previousType
+      : f.kind === 'buy' && types.includes('stocks') ? 'stocks' : availableTypes[0] ?? '';
+    g('cls').innerHTML = typeOptions(f.kind, selectedType);
+    g('cls').value = selectedType;
+    const availableAssets = assetsForType(selectedType);
+    const selectedAsset = availableAssets.find((asset) => asset.name.toLowerCase() === previousName.toLowerCase())
+      ?? availableAssets[0];
+    const selectedId = selectedAsset?.id ?? (f.kind === 'buy' ? '__new' : '');
+    g('asset-select').innerHTML = assetOptions(selectedType, selectedId);
+    g('asset-select').value = selectedId;
+    addingAsset = f.kind === 'buy' && selectedId === '__new';
+    g('asset-new-name').value = '';
     sync();
   });
 
-  const close = () => { sheetRoot.innerHTML = ''; document.body.classList.remove('modal'); };
+  const close = () => {
+    sheetRoot.innerHTML = '';
+    document.body.classList.remove('modal');
+    document.removeEventListener('keydown', onEscape);
+  };
   form.parentElement.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
-  document.addEventListener('keydown', function esc_(e) {
-    if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc_); }
-  });
+  const onEscape = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onEscape);
 
   g('del')?.addEventListener('click', () => {
     if (!confirm('Delete this transaction?')) return;
@@ -479,19 +566,35 @@ function openSheet(tx = null) {
     e.preventDefault();
     if (g('save').disabled) return;
     const d = store.get();
-    let assetId = g('asset').value;
-    if (assetId === '__new') {
-      assetId = store.uid();
-      d.assets.push({ id: assetId, name: g('name').value.trim(), symbol: g('symbol').value.trim().toUpperCase(), cls: g('cls').value });
+    if (tx && f.kind === 'sell' && tx.kind !== 'sell' &&
+      netPurchasedAmount(tx.assetId, d.txs.filter((transaction) => transaction.id !== tx.id)) <= 0) return;
+    let assetId = tx?.assetId;
+    if (!tx) {
+      const selectedType = g('cls').value;
+      const cls = selectedType === '__custom' ? g('custom-type').value.trim() : selectedType;
+      const name = addingAsset
+        ? g('asset-new-name').value.trim()
+        : d.assets.find((asset) => asset.id === g('asset-select').value)?.name ?? '';
+      const existingAsset = d.assets.find((asset) =>
+        asset.cls === cls && asset.name.toLowerCase() === name.toLowerCase() &&
+        (f.kind !== 'sell' || netPurchasedAmount(asset.id, d.txs) > 0));
+      if (f.kind === 'sell' && !existingAsset) return;
+      if (addingAsset) {
+        if (f.kind !== 'buy') return;
+        assetId = existingAsset?.id ?? store.uid();
+        if (!existingAsset) d.assets.push({ id: assetId, name, cls });
+      } else {
+        const selectedAsset = d.assets.find((asset) => asset.id === g('asset-select').value && asset.cls === cls);
+        if (!selectedAsset) return;
+        assetId = selectedAsset.id;
+      }
     }
-    const trade = f.kind === 'buy' || f.kind === 'sell';
     const rec = {
       id: tx?.id ?? store.uid(),
       assetId,
       kind: f.kind,
-      qty: trade ? parseNum(g('qty').value) : 1,
-      price: parseNum(g('price').value),
-      fees: f.kind === 'valuation' ? 0 : parseNum(g('fees').value),
+      amount: parseNum(g('amount').value),
+      fees: parseNum(g('fees').value),
       date: g('date').value || isoDay(),
       note: g('note').value.trim(),
     };
@@ -504,7 +607,62 @@ function openSheet(tx = null) {
 
   document.body.classList.add('modal');
   sync();
-  if (!tx) (hasAssets ? g('qty') : g('name')).focus({ preventScroll: true });
+  if (!tx) g('cls').focus({ preventScroll: true });
+}
+
+function openValuationSheet() {
+  const data = store.get();
+  const types = assetTypes(data.assets);
+  sheetRoot.innerHTML = `
+  <div class="scrim" data-close></div>
+  <form class="sheet" id="valuation-form" novalidate role="dialog" aria-modal="true" aria-label="Update Wallet Valuation">
+    <div class="sheet-head">
+      <button type="button" class="btn link" data-close>Cancel</button>
+      <b>Update Wallet Valuation</b>
+      <button type="submit" class="btn link strong" id="save-valuation" disabled>Save</button>
+    </div>
+    <div class="sheet-body">
+      <p class="muted small">Enter the current EUR value for each asset type in your wallet.</p>
+      <label class="lbl" for="valuation-date">Date</label>
+      <input id="valuation-date" class="field" type="date" max="${isoDay()}" value="${isoDay()}" />
+      ${types.length ? types.map((type) => `<label class="lbl">${esc(classInfo(type).title)} Value (€)
+        <input class="field valuation-value" data-value-type="${esc(type)}" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>`).join('')
+        : '<p class="muted small" style="margin-top:12px">Add a transaction first to create an asset type for your wallet.</p>'}
+    </div>
+  </form>`;
+
+  const form = $('#valuation-form');
+  const save = $('#save-valuation');
+  const close = () => {
+    sheetRoot.innerHTML = '';
+    document.body.classList.remove('modal');
+    document.removeEventListener('keydown', onEscape);
+  };
+  const sync = () => {
+    const fields = [...form.querySelectorAll('.valuation-value')];
+    save.disabled = !types.length || !$('#valuation-date', form).value ||
+      fields.some((field) => !validNum(field.value));
+  };
+  form.addEventListener('input', sync);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (save.disabled) return;
+    const values = Object.fromEntries([...form.querySelectorAll('.valuation-value')]
+      .map((field) => [field.dataset.valueType, parseNum(field.value)]));
+    data.valuations.push({
+      id: store.uid(),
+      date: $('#valuation-date', form).value,
+      values,
+    });
+    store.save();
+    close();
+    render();
+  });
+  form.parentElement.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
+  const onEscape = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onEscape);
+  document.body.classList.add('modal');
+  sync();
 }
 
 // ---- Actions ---------------------------------------------------------------
@@ -557,7 +715,8 @@ function afterSync(result) {
 function loadDemo() {
   const d = store.get();
   const warn = cloud.isConnected() ? ' It will also replace the copy in Google Drive.' : '';
-  if ((d.assets.length || warn) && !confirm('This replaces your current data with a demo portfolio.' + warn + ' Continue?')) return;
+  if ((d.assets.length || d.txs.length || d.valuations.length || warn) &&
+    !confirm('This replaces your current data with a demo portfolio.' + warn + ' Continue?')) return;
   store.replaceAll({ ...demoData(), settings: d.settings });
   ui.tab = 'overview';
   render();
@@ -568,7 +727,7 @@ async function wipeAll() {
   const settings = store.get().settings;
   const wipeCloud = cloud.isConnected() && confirm('Also erase the copy in Google Drive?\n\nOK = erase it too.\nCancel = keep it (this device will be disconnected from Drive).');
   if (cloud.isConnected() && !wipeCloud) cloud.disconnect();
-  store.replaceAll({ assets: [], txs: [], settings });
+  store.replaceAll({ assets: [], txs: [], valuations: [], settings });
   render();
   if (wipeCloud) afterSync(await cloud.sync({ interactive: true, force: 'device' }));
 }
@@ -579,6 +738,7 @@ document.addEventListener('click', async (e) => {
   if (tab) { ui.tab = tab.dataset.tab; render(); window.scrollTo(0, 0); return; }
   if (t.closest('#gear')) { ui.tab = 'settings'; render(); window.scrollTo(0, 0); return; }
   if (t.closest('#add')) return openSheet();
+  if (t.closest('#wallet-value')) return openValuationSheet();
   const hr = t.closest('[data-hr]');
   if (hr) { ui.heroRange = hr.dataset.hr; return render(); }
   const ar = t.closest('[data-ar]');
@@ -625,17 +785,13 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'search') {
     ui.search = e.target.value;
-    $('#activity-list').innerHTML = activityList(new Portfolio(store.get().assets, store.get().txs));
+    const { assets, txs, valuations } = store.get();
+    $('#activity-list').innerHTML = activityList(new Portfolio(assets, txs, valuations));
   }
 });
 
 document.addEventListener('change', async (e) => {
-  if (e.target.id === 'currency') {
-    store.get().settings.currency = e.target.value;
-    store.save();
-    F = makeFormatters(e.target.value);
-    render();
-  } else if (e.target.id === 'import-file') {
+  if (e.target.id === 'import-file') {
     const file = e.target.files[0];
     if (!file) return;
     try {

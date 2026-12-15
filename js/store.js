@@ -1,22 +1,25 @@
 // Local persistence (localStorage) + change notifications for cloud sync.
 
-const KEY = 'investtrack.v1';
+const KEY = 'investtrack.v2';
+const LEGACY_KEY = 'investtrack.v1';
 
 export function defaultCurrency() {
-  const region = (navigator.language || 'fr-FR').split('-')[1] || '';
-  const map = { US: 'USD', GB: 'GBP', CH: 'CHF', CA: 'CAD' };
-  return map[region.toUpperCase()] || 'EUR';
+  return 'EUR';
 }
 
 function blank() {
-  return { assets: [], txs: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
+  return { assets: [], txs: [], valuations: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
 }
 
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
-    if (raw && Array.isArray(raw.assets) && Array.isArray(raw.txs)) {
-      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}) } };
+    if (raw && Array.isArray(raw.assets) && Array.isArray(raw.txs) && Array.isArray(raw.valuations)) {
+      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}), currency: 'EUR' } };
+    }
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
+    if (legacy?.settings) {
+      return { ...blank(), settings: { ...blank().settings, ...legacy.settings, currency: 'EUR' } };
     }
   } catch { /* corrupted or unavailable storage: start empty */ }
   return blank();
@@ -44,7 +47,7 @@ export function save({ touch = true } = {}) {
 
 /** Replace everything because the user asked for it (demo, wipe, file import). */
 export function replaceAll(next) {
-  data = { ...blank(), ...next, settings: { ...blank().settings, ...(next.settings || {}) } };
+  data = { ...blank(), ...next, settings: { ...blank().settings, ...(next.settings || {}), currency: 'EUR' } };
   save();
 }
 
@@ -54,8 +57,9 @@ export function restoreData(remote) {
     ...blank(),
     assets: remote.assets,
     txs: remote.txs,
+    valuations: remote.valuations,
     updatedAt: remote.updatedAt || Date.now(),
-    settings: { ...data.settings, ...(remote.settings?.currency ? { currency: remote.settings.currency } : {}) },
+    settings: { ...data.settings, ...(remote.settings || {}), currency: 'EUR' },
   };
   persist();
 }
@@ -66,12 +70,13 @@ export const hasData = (d = data) => d.assets.length > 0;
 export function snapshot() {
   return {
     app: 'InvestTrack',
-    version: 1,
+    version: 2,
     updatedAt: data.updatedAt || Date.now(),
     exportedAt: new Date().toISOString(),
     assets: data.assets,
     txs: data.txs,
-    settings: { currency: data.settings.currency },
+    valuations: data.valuations,
+    settings: { currency: 'EUR' },
   };
 }
 
@@ -82,11 +87,28 @@ export function uid() {
 /** Validates an imported/cloud backup. Throws on bad input. */
 export function parseBackup(text) {
   const d = typeof text === 'string' ? JSON.parse(text) : text;
-  if (!d || !Array.isArray(d.assets) || !Array.isArray(d.txs)) throw new Error('Not an InvestTrack backup');
-  const ids = new Set(d.assets.map((a) => a.id));
+  if (!d || d.version !== 2 || !Array.isArray(d.assets) || !Array.isArray(d.txs) || !Array.isArray(d.valuations)) {
+    throw new Error('Not a version 2 InvestTrack backup');
+  }
+  if (d.assets.some((asset) => !asset || typeof asset.id !== 'string' ||
+    typeof asset.name !== 'string' || !asset.name.trim() ||
+    typeof asset.cls !== 'string' || !asset.cls.trim())) {
+    throw new Error('Backup contains invalid assets');
+  }
+  const ids = new Set(d.assets.map((asset) => asset.id));
   for (const t of d.txs) {
-    if (!ids.has(t.assetId) || typeof t.date !== 'string' || !['buy', 'sell', 'income', 'valuation'].includes(t.kind)) {
+    if (!t || typeof t.id !== 'string' || !ids.has(t.assetId) || typeof t.date !== 'string' ||
+      !Number.isFinite(Date.parse(t.date)) || !['buy', 'sell'].includes(t.kind) ||
+      !Number.isFinite(t.amount) || t.amount < 0 || !Number.isFinite(t.fees) || t.fees < 0) {
       throw new Error('Backup contains invalid transactions');
+    }
+  }
+  for (const valuation of d.valuations) {
+    if (!valuation || typeof valuation.id !== 'string' || typeof valuation.date !== 'string' ||
+      !Number.isFinite(Date.parse(valuation.date)) || !valuation.values || typeof valuation.values !== 'object' ||
+      Array.isArray(valuation.values) ||
+      Object.values(valuation.values).some((value) => !Number.isFinite(value) || value < 0)) {
+      throw new Error('Backup contains invalid wallet valuations');
     }
   }
   return d;

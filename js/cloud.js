@@ -6,7 +6,7 @@ import * as store from './store.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const FILE_NAME = 'investtrack-data.json';
+const FILE_NAME = 'investtrack-data-v2.json';
 
 let token = null;
 let tokenExp = 0;

@@ -73,8 +73,8 @@ export function lineChart(el, points, opts = {}) {
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Portfolio value over time">
       <defs>
         <linearGradient id="${gA}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="${band ? '#8B7CFF' : '#5EEAD4'}" stop-opacity="${band ? 0.45 : 0.35}"/>
-          <stop offset="1" stop-color="${band ? '#5EEAD4' : '#5EEAD4'}" stop-opacity="${band ? 0.12 : 0}"/>
+          <stop offset="0" stop-color="${band ? '#16834A' : '#57B875'}" stop-opacity="${band ? 0.45 : 0.35}"/>
+          <stop offset="1" stop-color="${band ? '#57B875' : '#57B875'}" stop-opacity="${band ? 0.12 : 0}"/>
         </linearGradient>
       </defs>
       ${grid}
@@ -154,12 +154,12 @@ export function bars(el, items, { height = 160, fmtY = String } = {}) {
     const w = bw * 0.64;
     const y = Y(Math.max(it.v, 0));
     const h = Math.max(Math.abs(Y(it.v) - zero), it.v === 0 ? 0 : 1);
-    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${it.v >= 0 ? 'url(#barGrad)' : '#FBBF24'}"/>`;
+    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${it.v >= 0 ? 'url(#barGrad)' : '#E5AE24'}"/>`;
     if (i % 2 === (items.length % 2 === 0 ? 1 : 0)) {
       out += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${it.label}</text>`;
     }
   });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Monthly contributions">
-    <defs><linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6D5DF6"/><stop offset="1" stop-color="#2DD4BF"/></linearGradient></defs>
+    <defs><linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16834A"/><stop offset="1" stop-color="#57B875"/></linearGradient></defs>
     ${out}</svg>`;
 }

@@ -74,15 +74,17 @@ A web app cannot write to iCloud by itself (Apple only allows that for native ap
 
 ## Updating the app
 
-After changing any file, bump `VERSION` in `sw.js` (for example `investtrack-v2`) so installed copies pick up the new version, then push.
+After changing any file, bump `VERSION` in `sw.js` to a new value (for example `investtrack-v14`) so installed copies pick up the new version, then push.
 
 ## How the numbers work
 
-- Prices are entered manually. Each transaction carries a price, so the value at any date is *quantity held × last known price*.
-- Transaction types: **Buy**, **Sell**, **Income** (dividends, interest, coupons), **Valuation** (update the price of savings, life insurance, PEA or private-market holdings without trading).
-- Cost basis uses the average cost method. Unrealized gain, realized gain and income are tracked separately.
-- Asset classes: Stocks & ETFs, Crypto, Savings & PEA, Private Market.
-- Currency is display only (Settings). Amounts are not converted between currencies.
+- Transactions are **Buy** or **Sell** records with an asset name and type, total amount in EUR, fees in EUR, date, and optional details.
+- Sell choices include only assets whose recorded buys exceed recorded sells; this uses net EUR amounts as a holding proxy because per-asset quantities are not tracked.
+- Wallet valuations are recorded separately. Each valuation stores one manually entered EUR value for every asset type currently represented in the wallet.
+- Total return is calculated as the latest wallet value plus net transaction cash flows (sell proceeds less buy amounts and all fees). It is not a per-position realized-gain calculation.
+- Asset types are Private Market, ETF, Stocks, and Crypto. You can add custom types when creating an asset.
+- The new v2 data store starts empty. Existing v1 local data and cloud backups are left untouched; v1 backup files cannot be imported into the new schema.
+- All amounts are in EUR.
 
 ## Files
 

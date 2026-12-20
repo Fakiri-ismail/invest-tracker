@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever you change any file below so users get the update.
-const VERSION = 'investtrack-v13';
+const VERSION = 'investtrack-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -10,8 +10,8 @@ const ASSETS = [
   './js/store.js',
   './js/format.js',
   './js/charts.js',
-  './js/cloud.js',
   './js/config.js',
+  './js/neon.js',
   './icons/favicon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -34,7 +34,8 @@ self.addEventListener('activate', (event) => {
 // Stale-while-revalidate for same-origin GETs; navigation falls back to the cached shell.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     caches.open(VERSION).then(async (cache) => {

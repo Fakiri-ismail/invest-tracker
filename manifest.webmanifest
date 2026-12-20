@@ -1,7 +1,7 @@
 {
   "name": "InvestTrack",
   "short_name": "InvestTrack",
-  "description": "Track all your investments in one place. Private, offline, no account.",
+  "description": "Track your investments with private Neon sync and offline support.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

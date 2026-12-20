@@ -2,7 +2,7 @@ import { CLASSES, KINDS, RANGES, Portfolio, cashFlow, demoData, isoDay } from '.
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars } from './charts.js';
 import * as store from './store.js';
-import * as cloud from './cloud.js';
+import * as neon from './neon.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -239,46 +239,38 @@ let persisted = null;
 
 function lastSafeCopy() {
   const st = store.get().settings;
-  return Math.max(st.lastBackupAt || 0, cloud.isConnected() ? st.lastSyncAt || 0 : 0);
+  return Math.max(st.lastBackupAt || 0, neon.state.authenticated ? st.lastNeonSyncAt || 0 : 0);
 }
 
 function backupBanner() {
+  if (neon.state.kind === 'conflict') {
+    return `<div class="card banner">
+      <div class="grow"><div class="t" style="white-space:normal">Choose which portfolio to keep</div>
+      <div class="muted small">${esc(neon.state.msg)}</div></div>
+      <div class="btns"><button class="btn" data-act="neon-cloud">Neon copy</button><button class="btn danger" data-act="neon-device">This device</button></div>
+    </div>`;
+  }
   const last = lastSafeCopy();
   if (!store.hasData() || Date.now() - last < 7 * DAY_MS) return '';
   return `<div class="card banner">
     <div class="grow"><div class="t" style="white-space:normal">Your data is only on this device</div>
-    <div class="muted small">${last ? `Last backup: ${F.date(new Date(last))}.` : 'No backup yet.'} Connect Google Drive or save a copy to iCloud so it can never be lost.</div></div>
+    <div class="muted small">${last ? `Last backup: ${F.date(new Date(last))}.` : 'No database backup yet.'} Connect to Neon to keep your portfolio synchronized and backed up.</div></div>
     <button class="btn small-btn" data-act="goto-settings">Set up</button>
   </div>`;
 }
 
 function syncLine() {
-  const st = cloud.state;
+  const st = neon.state;
   const time = st.at ? new Date(st.at).toLocaleString(navigator.language, { dateStyle: 'medium', timeStyle: 'short' }) : '';
-  if (st.kind === 'syncing') return '<span class="muted">Syncing…</span>';
-  if (st.kind === 'ok') return `<span class="pos">● Synced</span> <span class="muted">${esc(time)}</span>`;
-  if (st.kind === 'off') return '<span class="muted">Not connected</span>';
+  if (st.kind === 'syncing') return `<span class="muted">${esc(st.msg || 'Syncing…')}</span>`;
+  if (st.kind === 'ok') return `<span class="pos">● Synced with Neon</span> <span class="muted">${esc(time)}</span>`;
+  if (st.kind === 'off') return `<span class="muted">${esc(st.msg || 'Not connected')}</span>`;
   return `<span class="warn">● ${esc(st.msg || 'Not synced')}</span>`;
 }
 
 function renderSettings() {
   const { settings } = store.get();
-  const cid = cloud.clientId();
-  const connected = cloud.isConnected();
   const lastBackup = settings.lastBackupAt ? F.date(new Date(settings.lastBackupAt)) : 'never';
-
-  let drive;
-  if (!cid) {
-    drive = `<p class="muted small">One-time setup (about 5 minutes): create a free Google OAuth Client ID and paste it here.</p>
-      <input id="client-id" class="field" placeholder="1234567890-abc….apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <button class="btn" data-act="gd-saveid">Save Client ID</button>`;
-  } else if (!connected) {
-    drive = `<button class="btn primary" data-act="gd-connect">Connect Google Drive</button>
-      <p class="muted small" style="margin-top:10px">Client ID saved. <button class="inline-link" data-act="gd-changeid">Change</button></p>`;
-  } else {
-    drive = `<div class="small" id="sync-line" style="margin-bottom:12px">${syncLine()}</div>
-      <div class="btns"><button class="btn" data-act="gd-sync">Sync now</button><button class="btn danger" data-act="gd-disconnect">Disconnect</button></div>`;
-  }
 
   const installed = standalone();
   const storageLine = persisted === true ? '<span class="pos">● Persistent storage granted</span>'
@@ -287,14 +279,17 @@ function renderSettings() {
 
   return `
   <section class="card">
-    <h3>Google Drive sync</h3>
-    <p class="muted small" style="margin-bottom:12px">Keeps an automatic private copy in a hidden app folder of your Google Drive. InvestTrack cannot see any of your other Drive files.</p>
-    ${drive}
+    <h3>Neon database</h3>
+    <p class="muted small" style="margin-bottom:12px">Your portfolio is synchronized to a private Neon PostgreSQL database through a secure Vercel API.</p>
+    <div class="small" id="sync-line" style="margin-bottom:12px">${syncLine()}</div>
+    ${neon.state.kind === 'conflict' ? `<p class="warn small" style="margin-bottom:12px">${esc(neon.state.msg)}</p>
+      <div class="btns"><button class="btn" data-act="neon-cloud">Load Neon copy</button><button class="btn danger" data-act="neon-device">Replace Neon with this device</button></div>` :
+      `<div class="btns"><button class="btn" data-act="neon-sync">Sync now</button><button class="btn danger" data-act="neon-logout">Log out</button></div>`}
   </section>
   <section class="card">
-    <h3>iCloud Drive / Files</h3>
-    <p class="muted small" style="margin-bottom:12px">Web apps cannot write to iCloud automatically. Tap <b>Save to Files</b>, then choose <b>iCloud Drive</b>. To restore, tap <b>Import</b> and pick the file. Last backup: ${lastBackup}.</p>
-    <div class="btns"><button class="btn" data-act="share">Save to Files</button><button class="btn" data-act="import">Import</button></div>
+    <h3>Local backup file</h3>
+    <p class="muted small" style="margin-bottom:12px">Export a JSON copy for safekeeping or import a backup. Last export: ${lastBackup}.</p>
+    <div class="btns"><button class="btn" data-act="export">Export JSON</button><button class="btn" data-act="import">Import JSON</button></div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
   </section>
   <section class="card">
@@ -303,7 +298,7 @@ function renderSettings() {
       <div>${installed ? '<span class="pos">● Installed on Home Screen</span>' : '<span class="warn">● Not installed: Safari may erase browser data after a week unused. Add to Home Screen.</span>'}</div>
       <div>${storageLine}</div>
     </div>
-    <p class="muted small" style="margin-top:10px">Even so, no browser guarantees permanent storage. Your cloud copy is the real safety net.</p>
+    <p class="muted small" style="margin-top:10px">Even so, no browser guarantees permanent storage. Keep Neon synchronization enabled and export a separate copy regularly.</p>
   </section>
   <section class="card">
     <h3>Currency</h3>
@@ -321,7 +316,23 @@ function renderSettings() {
     ${deferredInstall ? '<button class="btn primary" data-act="install">Install InvestTrack</button>' : ''}
     <p class="muted small">iPhone: open this page in Safari → Share → <b>Add to Home Screen</b>.<br>Android / desktop Chrome: menu → <b>Install app</b>.</p>
   </section>
-  <p class="muted small center">InvestTrack · manual tracking, no account, no tracking.</p>`;
+  <p class="muted small center">InvestTrack · private single-user access, no tracking.</p>`;
+}
+
+function renderLogin() {
+  const status = neon.state.kind === 'error'
+    ? `<p class="warn small" role="alert">${esc(neon.state.msg)}</p>`
+    : `<p class="muted small">${neon.state.ready ? 'Enter your private app password to load your portfolio.' : esc(neon.state.msg)}</p>`;
+  return `<section class="card empty">
+    <div class="empty-ico">◔</div>
+    <h2>Connect to InvestTrack</h2>
+    <p class="muted">Sign in with the private password configured for your Vercel deployment.</p>
+    <label class="lbl" for="app-password">App password</label>
+    <input id="app-password" class="field" type="password" autocomplete="current-password" maxlength="256" />
+    <button class="btn primary" data-act="neon-login" ${neon.state.ready ? '' : 'disabled'}>Connect to Neon</button>
+    ${status}
+    ${store.hasData() ? '<p class="muted small">This device has a local portfolio copy. It will be preserved and offered for import if the Neon database is empty.</p>' : ''}
+  </section>`;
 }
 
 // ---- Rendering -------------------------------------------------------------
@@ -329,6 +340,18 @@ function renderSettings() {
 const TITLES = { overview: 'InvestTrack', activity: 'Transactions', analytics: 'Analytics', settings: 'Settings' };
 
 function render() {
+  const signedIn = neon.state.authenticated;
+  $('.tabbar').hidden = !signedIn;
+  document.querySelectorAll('[data-tab]').forEach((button) => { button.hidden = !signedIn; });
+  $('#gear').hidden = !signedIn || ui.tab === 'settings';
+  $('#add').hidden = !signedIn || ui.tab === 'settings';
+  $('#wallet-value').hidden = !signedIn || ui.tab === 'settings';
+  if (!signedIn) {
+    $('#title').textContent = 'InvestTrack';
+    view.innerHTML = renderLogin();
+    return;
+  }
+
   const { assets, txs, valuations } = store.get();
   const p = new Portfolio(assets, txs, valuations);
   $('#title').textContent = TITLES[ui.tab];
@@ -682,29 +705,10 @@ function markBackup() {
   render();
 }
 
-/** iOS: opens the share sheet (Save to Files → iCloud Drive). Elsewhere: downloads the file. */
-async function shareBackup() {
+function exportBackup() {
   const name = `investtrack-backup-${isoDay()}.json`;
-  const text = JSON.stringify(store.snapshot(), null, 2);
-  const file = new File([text], name, { type: 'application/json' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: 'InvestTrack backup' });
-      return markBackup();
-    } catch (err) {
-      if (err.name === 'AbortError') return;
-    }
-  }
-  download(name, text);
+  download(name, JSON.stringify(store.snapshot(), null, 2));
   markBackup();
-}
-
-/** Asked by the sync engine when both the cloud and this device hold different data. */
-async function askConflict({ remoteAt, remoteTx, localTx }) {
-  const when = new Date(remoteAt).toLocaleString(navigator.language, { dateStyle: 'medium', timeStyle: 'short' });
-  if (confirm(`Google Drive has a newer copy (${remoteTx} transactions, saved ${when}) than this device (${localTx} transactions).\n\nOK = use the Google Drive copy.\nCancel = other options.`)) return 'cloud';
-  if (confirm('Overwrite the Google Drive copy with the data on this device?')) return 'device';
-  return 'cancel';
 }
 
 function afterSync(result) {
@@ -714,22 +718,27 @@ function afterSync(result) {
 
 function loadDemo() {
   const d = store.get();
-  const warn = cloud.isConnected() ? ' It will also replace the copy in Google Drive.' : '';
-  if ((d.assets.length || d.txs.length || d.valuations.length || warn) &&
-    !confirm('This replaces your current data with a demo portfolio.' + warn + ' Continue?')) return;
+  if ((d.assets.length || d.txs.length || d.valuations.length) &&
+    !confirm('This replaces your current data and will sync the demo portfolio to Neon. Continue?')) return;
   store.replaceAll({ ...demoData(), settings: d.settings });
   ui.tab = 'overview';
   render();
 }
 
 async function wipeAll() {
-  if (!confirm('Delete ALL your data on this device? This cannot be undone.')) return;
+  if (!navigator.onLine) return alert('Connect to the internet before deleting your Neon portfolio.');
+  if (!confirm('Delete ALL your data from this device and Neon? This cannot be undone.')) return;
   const settings = store.get().settings;
-  const wipeCloud = cloud.isConnected() && confirm('Also erase the copy in Google Drive?\n\nOK = erase it too.\nCancel = keep it (this device will be disconnected from Drive).');
-  if (cloud.isConnected() && !wipeCloud) cloud.disconnect();
+  const previous = store.snapshot();
   store.replaceAll({ assets: [], txs: [], valuations: [], settings });
+  const result = await neon.sync({ force: 'device' });
+  if (result !== 'uploaded') {
+    store.restoreData(previous);
+    alert(result === 'conflict'
+      ? 'The Neon portfolio changed on another device. Your local data has been restored; resolve the sync conflict before deleting.'
+      : 'The portfolio could not be deleted from Neon. Your local data has been restored.');
+  }
   render();
-  if (wipeCloud) afterSync(await cloud.sync({ interactive: true, force: 'device' }));
 }
 
 document.addEventListener('click', async (e) => {
@@ -753,27 +762,29 @@ document.addEventListener('click', async (e) => {
   }
   const act = t.closest('[data-act]')?.dataset.act;
   if (!act) return;
-  if (act === 'add') openSheet();
+  if (act === 'neon-login') {
+    const password = $('#app-password').value;
+    await neon.connect(password);
+    if ($('#app-password')) $('#app-password').value = '';
+    ui.tab = 'overview';
+    render();
+  } else if (!neon.state.authenticated) return;
+  else if (act === 'add') openSheet();
   else if (act === 'demo') loadDemo();
   else if (act === 'goto-settings') { ui.tab = 'settings'; render(); window.scrollTo(0, 0); }
-  else if (act === 'share') shareBackup();
+  else if (act === 'export') exportBackup();
   else if (act === 'import') $('#import-file').click();
   else if (act === 'wipe') wipeAll();
-  else if (act === 'gd-saveid') {
-    const v = $('#client-id').value.trim();
-    if (!/\.apps\.googleusercontent\.com$/.test(v)) return alert('That does not look like a Google Client ID. It ends with .apps.googleusercontent.com');
-    store.get().settings.googleClientId = v;
-    store.save({ touch: false });
-    render();
-  } else if (act === 'gd-changeid') {
-    store.get().settings.googleClientId = '';
-    store.get().settings.driveConnected = false;
-    store.save({ touch: false });
-    render();
-  } else if (act === 'gd-connect') afterSync(await cloud.connect({ ask: askConflict }));
-  else if (act === 'gd-sync') afterSync(await cloud.sync({ interactive: true, ask: askConflict }));
-  else if (act === 'gd-disconnect') {
-    if (confirm('Disconnect Google Drive on this device? The copy in Drive is kept.')) { cloud.disconnect(); render(); }
+  else if (act === 'neon-sync') afterSync(await neon.sync());
+  else if (act === 'neon-cloud') afterSync(await neon.sync({ force: 'cloud' }));
+  else if (act === 'neon-device') {
+    if (confirm('Replace the Neon database copy with all data on this device?')) {
+      afterSync(await neon.sync({ force: 'device' }));
+    }
+  } else if (act === 'neon-logout') {
+    if (['dirty', 'error', 'conflict'].includes(neon.state.kind) &&
+      !confirm('There may be unsynchronized changes. Log out anyway? The local copy will remain on this device.')) return;
+    if (await neon.logout()) render();
   } else if (act === 'install' && deferredInstall) {
     deferredInstall.prompt();
     await deferredInstall.userChoice;
@@ -796,7 +807,7 @@ document.addEventListener('change', async (e) => {
     if (!file) return;
     try {
       const parsed = store.parseBackup(await file.text());
-      if (!confirm(`Import ${parsed.txs.length} transactions? This replaces your current data${cloud.isConnected() ? ' and the Google Drive copy' : ''}.`)) return;
+      if (!confirm(`Import ${parsed.txs.length} transactions? This replaces your current data and will sync it to Neon.`)) return;
       store.replaceAll(parsed);
       F = makeFormatters(store.get().settings.currency);
       ui.tab = 'overview';
@@ -828,16 +839,15 @@ document.addEventListener('visibilitychange', () => {
 
 // Ask the browser not to evict our data, and keep the sync status line live.
 navigator.storage?.persist?.().then((ok) => { persisted = ok; if (ui.tab === 'settings') render(); }).catch(() => {});
-cloud.onStatus(() => {
+neon.onStatus(() => {
   const el = document.activeElement;
   const typing = el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && view.contains(el);
   if (sheetRoot.firstChild || typing) return;
-  if (ui.tab === 'settings') render();
-  else if (cloud.state.kind === 'ok') render();
+  render();
 });
 
 render();
-cloud.init();
+neon.init().then(render);
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

@@ -1,4 +1,4 @@
-// Local persistence (localStorage) + change notifications for cloud sync.
+// Local portfolio cache with change notifications for remote synchronization.
 
 const KEY = 'investtrack.v2';
 const LEGACY_KEY = 'investtrack.v1';
@@ -11,15 +11,23 @@ function blank() {
   return { assets: [], txs: [], valuations: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
 }
 
+function localSettings(settings = {}) {
+  const cleaned = { ...settings };
+  delete cleaned.googleClientId;
+  delete cleaned.driveConnected;
+  delete cleaned.lastSyncAt;
+  return { ...blank().settings, ...cleaned, currency: 'EUR' };
+}
+
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && Array.isArray(raw.assets) && Array.isArray(raw.txs) && Array.isArray(raw.valuations)) {
-      return { ...blank(), ...raw, settings: { ...blank().settings, ...(raw.settings || {}), currency: 'EUR' } };
+      return { ...blank(), ...raw, settings: localSettings(raw.settings) };
     }
     const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
     if (legacy?.settings) {
-      return { ...blank(), settings: { ...blank().settings, ...legacy.settings, currency: 'EUR' } };
+      return { ...blank(), settings: localSettings(legacy.settings) };
     }
   } catch { /* corrupted or unavailable storage: start empty */ }
   return blank();
@@ -47,11 +55,11 @@ export function save({ touch = true } = {}) {
 
 /** Replace everything because the user asked for it (demo, wipe, file import). */
 export function replaceAll(next) {
-  data = { ...blank(), ...next, settings: { ...blank().settings, ...(next.settings || {}), currency: 'EUR' } };
+  data = { ...blank(), ...next, settings: localSettings(next.settings) };
   save();
 }
 
-/** Apply a copy that came from the cloud: keeps its timestamp and does not trigger an upload. */
+/** Apply a remote copy while preserving this device's settings and avoiding a sync loop. */
 export function restoreData(remote) {
   data = {
     ...blank(),
@@ -59,7 +67,7 @@ export function restoreData(remote) {
     txs: remote.txs,
     valuations: remote.valuations,
     updatedAt: remote.updatedAt || Date.now(),
-    settings: { ...data.settings, ...(remote.settings || {}), currency: 'EUR' },
+    settings: localSettings({ ...data.settings, ...(remote.settings || {}) }),
   };
   persist();
 }

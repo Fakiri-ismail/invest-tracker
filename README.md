@@ -1,71 +1,54 @@
 # InvestTrack (PWA)
 
 Track your investments in one place: total value, gains and losses, allocation, performance and monthly contributions.
-A Progressive Web App built with plain HTML, CSS and JavaScript. There is no build step and no dependency.
-It works offline, installs to the iPhone home screen, and keeps your data on your device, with optional backup to your own Google Drive or iCloud Drive.
+A Progressive Web App built with HTML, CSS and JavaScript. It works offline, installs on mobile devices, and synchronizes a private portfolio to Neon PostgreSQL through Vercel serverless functions.
 
 ## Run it on Ubuntu
 
-You only need Python (already installed on Ubuntu) and a browser.
+Install Node.js 20 or later, then install the Vercel CLI:
 
 ```bash
-cd investtrack-pwa
-python3 -m http.server 8080
+npm install
+npm install --global vercel
+vercel dev
 ```
 
-Open http://localhost:8080 in Chrome or Firefox. Click **Load demo data** to see it with sample content.
-Use the browser dev tools in mobile view (Ctrl+Shift+M) to see the phone layout.
+Open the local URL printed by Vercel. For local API testing, set `APP_ORIGIN` to that local origin and temporarily set `API_BASE_URL` in `js/config.js` to the same URL; restore the deployed API URL before pushing to GitHub. Configure `DATABASE_URL`, `APP_PASSWORD`, and `SESSION_SECRET` in the Vercel project before testing Neon sync. Click **Load demo data** to see sample content.
 
-Opening `index.html` by double-click will not work: ES modules and the service worker need http.
+Opening `index.html` directly or serving it with Python does not provide the required `/api` functions.
 
-## Publish on GitHub Pages
+## Keep GitHub Pages and connect Neon
 
-1. Create a new GitHub repository, for example `investtrack` (public, or private if your plan allows Pages on private repos).
-2. Upload the contents of this folder to the repository root, including the hidden `.nojekyll` file:
-   ```bash
-   cd investtrack-pwa
-   git init -b main
-   git add -A
-   git commit -m "InvestTrack PWA"
-   git remote add origin https://github.com/<your-user>/investtrack.git
-   git push -u origin main
-   ```
-3. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**, branch `main`, folder `/ (root)`, then Save.
-4. After about a minute the app is live at `https://<your-user>.github.io/investtrack/`.
+GitHub Pages continues to host the PWA. Vercel hosts only the `/api` functions because GitHub Pages cannot run a database API.
 
-All paths are relative, so it works under the `/investtrack/` sub-path without changes. HTTPS is provided by GitHub Pages, which installing and offline mode require.
+1. Keep the existing GitHub Pages publishing source and URL.
+2. Create a Neon PostgreSQL project at https://console.neon.tech and copy its connection string from **Connect**.
+3. Import this repository into Vercel. In **Project Settings → Environment Variables**, add:
+   - `DATABASE_URL`: the Neon connection string. Keep it server-side; never put it in browser code.
+   - `APP_PASSWORD`: a private password of at least 24 characters. This is the password used to log in to InvestTrack.
+   - `SESSION_SECRET`: a separate random secret of at least 32 characters used to sign session tokens.
+   - `APP_ORIGIN`: the exact origin of the GitHub Pages site, with no path or trailing slash. For this repository's default Pages URL, use `https://fakiri-ismail.github.io`.
+4. Generate secrets locally with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` (run it separately for each secret). Do not commit them or send them in chat.
+5. Deploy on Vercel and copy the deployment's base URL (for example, `https://your-project.vercel.app`).
+6. Put that public URL in `API_BASE_URL` in `js/config.js` (no trailing slash), then push the change to the GitHub Pages publishing branch. This URL is public configuration, not a secret.
+7. Open the GitHub Pages URL and sign in. The first authenticated request creates the portfolio table in Neon.
+
+The Hobby plan may suit a personal app, subject to Vercel and Neon plan quotas and terms.
 
 ## Install on your iPhone
 
-Open the GitHub Pages URL in **Safari**, tap **Share → Add to Home Screen**. It then opens full screen like a native app and works offline.
+Open your GitHub Pages URL in **Safari**, tap **Share → Add to Home Screen**. It then opens full screen like a native app and works offline.
 On Android or desktop Chrome, use the browser menu → **Install app**.
 
-## Keep your data safe (cloud backup)
+## Sign in and data migration
 
-The app stores data in the browser first, so it works offline. Browsers can still erase that storage, so there are two ways to keep a copy outside the browser. Use both if you can.
+The app uses one private login password shared across your devices. There is no public account registration. A signed 30-day session token is stored in this browser to work across GitHub Pages and the Vercel API; it is cleared when you log out. The Neon database password never reaches the browser. Because the token is kept in browser storage, protect the device and keep the app updated. Rotating `SESSION_SECRET` invalidates all existing session tokens.
 
-### 1. Google Drive (automatic)
-
-The app writes one file into your Drive's hidden **app data folder**. It cannot see or touch any other file in your Drive. Changes are uploaded a few seconds after you make them, and a new device restores everything on first connect.
-
-One-time setup, about 5 minutes (Google's menus change names from time to time):
-
-1. Go to https://console.cloud.google.com and create a project called `InvestTrack`.
-2. **APIs & Services → Library**: search for **Google Drive API** and click **Enable**.
-3. **APIs & Services → OAuth consent screen** (or **Google Auth Platform**): choose **External**, fill in the app name and your email. Under data access, add the scope `https://www.googleapis.com/auth/drive.appdata`. This scope is classed by Google as non-sensitive.
-4. Set the publishing status to **In production**. If you leave it in **Testing**, add your own Google account as a *Test user*, and Google may ask you to approve access again after about a week.
-5. **Credentials → Create credentials → OAuth client ID → Web application**. Under **Authorized JavaScript origins** add `https://<your-user>.github.io` (origin only, no path) and, for testing on Ubuntu, `http://localhost:8080`. No redirect URI is needed.
-6. Copy the **Client ID** (ends with `.apps.googleusercontent.com`). Either paste it in the app under **Settings → Google Drive sync**, or put it in `js/config.js` once so every device is ready (it is not a secret).
-7. Tap **Connect Google Drive** and approve.
-
-Things to know:
-- Google sign-in tokens last 1 hour. When you reopen the app the status line may say **Tap Sync now**: that is the browser blocking a silent sign-in, so one tap reconnects. Changes made in the meantime are not lost, they upload at the next sync.
-- If two devices both changed data, the app never overwrites the newer cloud copy silently: it asks you which one to keep.
-- **Disconnect** keeps the copy in Drive. **Delete all data** asks whether to erase the Drive copy as well.
-
-### 2. iCloud Drive (manual, one tap)
-
-A web app cannot write to iCloud by itself (Apple only allows that for native apps or a paid developer account). Instead, **Settings → Save to Files** opens the iPhone share sheet: choose **Save to Files → iCloud Drive**. To restore, **Import** and pick the file. The app reminds you on the Overview screen when your last backup is older than 7 days.
+- If Neon is empty, the first login uploads the portfolio already saved in that browser. This preserves existing local data and does not require starting over.
+- If both Neon and the device already contain different portfolios, InvestTrack asks you to choose **Neon copy** or **This device** before replacing either copy.
+- After login, changes sync automatically. Offline changes remain in the browser and retry when connectivity returns.
+- Google Drive and iCloud files are not automatically moved or deleted. Export a JSON file from the old app and import it in **Settings → Local backup file** if you need to move a previous manual backup.
+- **Delete all data** removes the portfolio from this device and Neon. Export a separate JSON copy periodically if you want an independent backup.
 
 ### Other protections
 
@@ -74,7 +57,7 @@ A web app cannot write to iCloud by itself (Apple only allows that for native ap
 
 ## Updating the app
 
-After changing any file, bump `VERSION` in `sw.js` to a new value (for example `investtrack-v14`) so installed copies pick up the new version, then push.
+After changing any file, bump `VERSION` in `sw.js` to a new value (for example `investtrack-v17`) so installed copies pick up the new version, then push.
 
 ## How the numbers work
 
@@ -93,8 +76,9 @@ After changing any file, bump `VERSION` in `sw.js` to a new value (for example `
 | `index.html`, `styles.css` | App shell and design |
 | `js/engine.js` | Portfolio calculations and demo data |
 | `js/charts.js` | SVG charts (line, donut, bars), no library |
-| `js/store.js`, `js/format.js` | Local storage, backup snapshot and validation, formatting |
-| `js/cloud.js`, `js/config.js` | Google Drive sync, your Client ID |
+| `js/store.js`, `js/format.js` | Local cache, backup validation, formatting |
+| `js/neon.js` | Login state and Neon synchronization |
+| `api/`, `lib/server/` | Vercel API, signed sessions, Neon database access and validation |
 | `js/app.js` | Screens, forms, interactions |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and installability |
 

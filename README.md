@@ -27,7 +27,7 @@ GitHub Pages continues to host the PWA. Vercel hosts only the `/api` functions b
    - `DATABASE_URL`: the Neon connection string. Keep it server-side; never put it in browser code.
    - `APP_PASSWORD`: a private password of at least 24 characters. This is the password used to log in to InvestTrack.
    - `SESSION_SECRET`: a separate random secret of at least 32 characters used to sign session tokens.
-   - `APP_ORIGIN`: the exact origin of the GitHub Pages site, with no path or trailing slash. For this repository's default Pages URL, use `https://fakiri-ismail.github.io`.
+   - `APP_ORIGIN`: comma-separated allowed frontend origins, with no paths or trailing slashes. Include `https://fakiri-ismail.github.io` for GitHub Pages; optionally include your Vercel URL, such as `https://invest-tracker-dun.vercel.app`, if you also open the app on Vercel.
 4. Generate secrets locally with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` (run it separately for each secret). Do not commit them or send them in chat.
 5. Deploy on Vercel and copy the deployment's base URL (for example, `https://your-project.vercel.app`).
 6. Put that public URL in `API_BASE_URL` in `js/config.js` (no trailing slash), then push the change to the GitHub Pages publishing branch. This URL is public configuration, not a secret.

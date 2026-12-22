@@ -1,6 +1,6 @@
 import { CLASSES, KINDS, RANGES, Portfolio, cashFlow, demoData, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
-import { lineChart, donut, bars } from './charts.js';
+import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
 import * as neon from './neon.js';
 
@@ -24,15 +24,19 @@ let deferredInstall = null;
 const icon = (glyph, color) =>
   `<span class="ico" style="--c:${color}" aria-hidden="true">${glyph}</span>`;
 
-function statCard(title, value, glyph, color, cls = '') {
-  return `<div class="card stat">
+function metricCard(title, value, detail, glyph, color, cls = '') {
+  return `<section class="card metric-card">
     ${icon(glyph, color)}
-    <div><div class="muted small">${title}</div><div class="stat-v ${cls}">${value}</div></div>
-  </div>`;
+    <div class="metric-copy">
+      <div class="muted small">${title}</div>
+      <div class="metric-value num ${cls}">${value}</div>
+      ${detail ? `<div class="muted small metric-detail">${detail}</div>` : ''}
+    </div>
+  </section>`;
 }
 
-function rangePicker(active, attr) {
-  return `<div class="range" role="tablist">${RANGES.map(
+function rangePicker(active, attr, ranges = RANGES) {
+  return `<div class="range" role="tablist">${ranges.map(
     (r) => `<button role="tab" aria-selected="${r === active}" class="${r === active ? 'on' : ''}" data-${attr}="${r}">${r}</button>`
   ).join('')}</div>`;
 }
@@ -52,6 +56,70 @@ function assetTypes(assets) {
     ...Object.keys(CLASSES).filter((type) => present.has(type)),
     ...[...present].filter((type) => !CLASSES[type]),
   ];
+}
+
+function portfolioSeries(p, range, count = 40) {
+  if (range !== 'YTD') return p.series(range, count);
+  const start = new Date(new Date().getFullYear(), 0, 1).getTime();
+  const end = Date.now();
+  if (start >= end) return [];
+  const step = (end - start) / (count - 1);
+  return Array.from({ length: count }, (_, index) => {
+    const t = index === count - 1 ? end : start + step * index;
+    const summary = p.summary(t);
+    return { t, v: summary.value, i: summary.invested };
+  });
+}
+
+function monthlyReturnItems(p, months = 12) {
+  const now = new Date();
+  return Array.from({ length: months }, (_, index) => {
+    const month = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
+    const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
+    const previousEnd = new Date(month.getFullYear(), month.getMonth(), 0, 23, 59, 59, 999).getTime();
+    const monthEnd = Math.min(
+      new Date(month.getFullYear(), month.getMonth() + 1, 0, 23, 59, 59, 999).getTime(),
+      Date.now(),
+    );
+    return {
+      label: F.monthNarrow(monthStart),
+      v: p.summary(monthEnd).totalGain - p.summary(previousEnd).totalGain,
+    };
+  });
+}
+
+function monthlyCashFlowItems(cashTxs, months = 12) {
+  const now = new Date();
+  const buckets = new Map();
+  for (let index = months - 1; index >= 0; index -= 1) {
+    const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+    buckets.set(key, { label: F.monthNarrow(month), deposits: 0, withdrawals: 0 });
+  }
+  for (const transaction of cashTxs) {
+    const bucket = buckets.get(transaction.date.slice(0, 7));
+    if (!bucket) continue;
+    if (transaction.kind === 'deposit') bucket.deposits += transaction.amount;
+    else bucket.withdrawals += transaction.amount;
+  }
+  return [...buckets.values()];
+}
+
+function valuationFreshnessNote(p) {
+  const valuation = p.valuationAt();
+  const latestTransaction = p.txs[p.txs.length - 1];
+  return valuation && latestTransaction?.date > valuation.date
+    ? '<p class="muted small">Investment transactions are newer than the latest wallet valuation. Update Wallet Valuation for an accurate current total and return.</p>'
+    : '';
+}
+
+function topPerformingTypes(p) {
+  return p.holdings()
+    .filter(({ s }) => s.hasValuation)
+    .map(({ asset, s }) => ({ asset, s, gain: s.gain }))
+    .filter(({ s, gain }) => s.ret > 0 && gain > 0)
+    .sort((left, right) => right.gain - left.gain)
+    .slice(0, 5);
 }
 
 function holdingRow({ asset, s }) {
@@ -77,11 +145,21 @@ function txRow(t, asset) {
   </button>`;
 }
 
+function cashRow(transaction) {
+  const isDeposit = transaction.kind === 'deposit';
+  return `<div class="row">
+    ${icon(isDeposit ? '↓' : '↑', isDeposit ? '#16834A' : '#E5AE24')}
+    <div class="grow"><div class="t">${isDeposit ? 'Cash deposit' : 'Cash withdrawal'}</div>
+      <div class="muted small">${F.date(transaction.date)}${transaction.note ? ` · ${esc(transaction.note)}` : ''}</div></div>
+    <div class="t num ${isDeposit ? 'pos' : 'neg'}">${isDeposit ? '+' : '−'}${F.money(transaction.amount)}</div>
+  </div>`;
+}
+
 // ---- Views -----------------------------------------------------------------
 
 function renderOverview(p) {
-  const { assets } = store.get();
-  if (!assets.length) {
+  const { assets, cashTxs } = store.get();
+  if (!assets.length && !cashTxs.length) {
     return `<div class="card empty">
       <div class="empty-ico">◔</div>
       <h2>Your portfolio starts here</h2>
@@ -93,50 +171,78 @@ function renderOverview(p) {
   const s = p.summary();
   const holdings = p.holdings();
   const alloc = p.allocation();
+  const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
   for (const { cls } of alloc) {
     allocationColors.set(cls, ALLOCATION_COLORS[cls] ??
       CUSTOM_ALLOCATION_COLORS[customColorIndex++ % CUSTOM_ALLOCATION_COLORS.length]);
   }
-  const recent = [...p.txs].reverse().slice(0, 4);
   const byId = new Map(assets.map((a) => [a.id, a]));
+  const recent = [
+    ...p.txs.map((transaction) => ({
+      date: transaction.date,
+      html: txRow(transaction, byId.get(transaction.assetId)),
+    })),
+    ...p.cashTxs.map((transaction) => ({ date: transaction.date, html: cashRow(transaction) })),
+  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
 
   return `
   ${backupBanner()}
+  <div class="overview-kpis">
+    ${metricCard('Total Invested', F.money(s.invested), 'Net deposits minus withdrawals', '↓', '#16834A')}
+    ${metricCard('Total Return', F.signed(s.totalGain), F.pctSigned(s.ret), '↗', '#57B875', gainClass(s.totalGain))}
+    ${metricCard('Cumulative Fees', F.money(cumulativeFees), 'Transaction fees paid', '€', '#E5AE24')}
+  </div>
+
   <section class="hero">
-    <div class="muted" id="hero-label">Total portfolio</div>
-    <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
-    <div class="chip ${gainClass(s.totalGain)}">${s.totalGain >= 0 ? '↗' : '↘'} ${F.signed(s.totalGain)} · ${F.pctSigned(s.ret)}</div>
+    <div class="portfolio-heading">
+      <div>
+        <div class="muted" id="hero-label">Total portfolio</div>
+        <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
+      </div>
+      <div class="portfolio-chips">
+        <div class="chip ${gainClass(s.totalGain)}">Return ${F.signed(s.totalGain)} · ${F.pctSigned(s.ret)}</div>
+        <div class="chip ${gainClass(p.cashBalance())}">Cash ${F.money(p.cashBalance())}</div>
+      </div>
+    </div>
     ${s.hasValuation ? '' : '<p class="muted small" style="margin-top:8px">Update Wallet Valuation to record current values.</p>'}
+    ${valuationFreshnessNote(p)}
     <div id="hero-chart" class="chart"></div>
-    <div class="legend small muted"><span><i style="background:#18864B"></i>Wallet value</span><span><i class="dash"></i>Invested</span></div>
-    ${rangePicker(ui.heroRange, 'hr')}
+    <div class="legend small muted"><span><i style="background:#18864B"></i>Wallet value</span><span><i class="dash"></i>Net contributions</span></div>
+    ${rangePicker(ui.heroRange, 'hr', ['1M', '3M', '6M', 'YTD', 'All'])}
   </section>
 
-  <div class="grid2">
-    ${statCard('Invested', F.money(s.invested), '↓', '#16834A')}
-    ${statCard('Total return', F.signed(s.totalGain), '↗', '#57B875', gainClass(s.totalGain))}
+  <div class="overview-grid">
+    <section class="card">
+      <div class="head"><h3>Portfolio allocation</h3><span class="muted small">by asset type</span></div>
+      ${alloc.length ? `<div class="alloc">
+        ${donut(alloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
+        <ul class="legend-list">${alloc
+          .map((a) => `<li><i style="background:${allocationColors.get(a.cls)}"></i><span class="grow">${esc(classInfo(a.cls).title)}</span><b class="num">${F.pct(a.share)}</b></li>`)
+          .join('')}</ul>
+      </div>` : `<p class="muted small">${assets.length
+        ? 'Record a wallet valuation for all asset types to see allocation.'
+        : 'Cash is tracked separately. Add an investment to see allocation.'}</p>`}
+    </section>
+
+    <section class="card">
+      <div class="head"><h3>Wallet by asset type</h3><span class="muted small">${holdings.length} types</span></div>
+      ${holdings.length ? holdings.map(holdingRow).join('') : '<p class="muted small">No investment asset types yet.</p>'}
+    </section>
   </div>
 
   <section class="card">
-    <h3>Allocation</h3>
-    ${alloc.length ? `<div class="alloc">
-      ${donut(alloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
-      <ul class="legend-list">${alloc
-        .map((a) => `<li><i style="background:${allocationColors.get(a.cls)}"></i><span class="grow">${esc(classInfo(a.cls).title)}</span><b class="num">${F.pct(a.share)}</b></li>`)
-        .join('')}</ul>
-    </div>` : '<p class="muted small">Record a wallet valuation for all asset types to see allocation.</p>'}
-  </section>
-
-  <section class="card">
-    <div class="head"><h3>Wallet by asset type</h3><span class="muted small">${holdings.length} types</span></div>
-    ${holdings.slice(0, 6).map(holdingRow).join('')}
+    <div class="head">
+      <div><h3>Portfolio monthly return</h3><div class="muted small">Monthly change in cumulative investment gain (€)</div></div>
+      <span class="muted small">12 months</span>
+    </div>
+    <div id="monthly-return-chart" class="chart"></div>
   </section>
 
   <section class="card">
     <div class="head"><h3>Recent activity</h3></div>
-    ${recent.map((t) => txRow(t, byId.get(t.assetId))).join('')}
+    ${recent.map((row) => row.html).join('')}
   </section>`;
 }
 
@@ -151,25 +257,40 @@ function filteredTxs(p) {
 }
 
 function activityList(p) {
-  const rows = filteredTxs(p);
+  const query = ui.search.trim().toLowerCase();
+  const rows = [
+    ...filteredTxs(p).map(({ t, a }) => ({ date: t.date, html: txRow(t, a) })),
+    ...store.get().cashTxs
+      .filter((transaction) => ui.filter === 'all' || transaction.kind === ui.filter)
+      .filter((transaction) => !query ||
+        `cash ${transaction.kind} ${transaction.note || ''}`.toLowerCase().includes(query))
+      .map((transaction) => ({ date: transaction.date, html: cashRow(transaction) })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
   if (!rows.length) {
-    return `<div class="card empty small"><p class="muted">${store.get().txs.length ? 'No transaction matches your filters.' : 'No transactions yet. Tap + to record your first one.'}</p></div>`;
+    const hasActivity = store.get().txs.length || store.get().cashTxs.length;
+    return `<div class="card empty small"><p class="muted">${hasActivity ? 'No activity matches your filters.' : 'No activity yet. Tap + to record your first one.'}</p></div>`;
   }
   const groups = new Map();
-  for (const r of rows) {
-    const key = r.t.date.slice(0, 7);
+  for (const row of rows) {
+    const key = row.date.slice(0, 7);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
+    groups.get(key).push(row);
   }
   return [...groups.entries()]
     .map(([key, list]) => `<h4 class="month">${F.month(new Date(key + '-01T12:00:00'))}</h4>
-      <div class="card list">${list.map(({ t, a }) => txRow(t, a)).join('')}</div>`)
+      <div class="card list">${list.map((row) => row.html).join('')}</div>`)
     .join('');
 }
 
 function renderActivity(p) {
-  const chips = ['all', ...Object.keys(KINDS)]
-    .map((k) => `<button class="pill ${ui.filter === k ? 'on' : ''}" data-filter="${k}">${k === 'all' ? 'All' : KINDS[k].title}</button>`)
+  const chips = [
+    ['all', 'All'],
+    ['buy', KINDS.buy.title],
+    ['sell', KINDS.sell.title],
+    ['deposit', 'Deposit'],
+    ['withdraw', 'Withdrawal'],
+  ]
+    .map(([key, title]) => `<button class="pill ${ui.filter === key ? 'on' : ''}" aria-pressed="${ui.filter === key}" data-filter="${key}">${title}</button>`)
     .join('');
   return `
     <input id="search" class="search" type="search" placeholder="Search an asset or detail" value="${esc(ui.search)}" autocomplete="off" />
@@ -178,11 +299,12 @@ function renderActivity(p) {
 }
 
 function renderAnalytics(p) {
-  if (!store.get().assets.length) {
+  if (!store.get().assets.length && !store.get().cashTxs.length) {
     return `<div class="card empty"><div class="empty-ico">▥</div><h2>No data yet</h2><p class="muted">Add transactions to unlock analytics.</p></div>`;
   }
   const summary = p.summary();
   const holdings = p.holdings();
+  const cashFlowItems = monthlyCashFlowItems(p.cashTxs);
   const lo = Math.min(0, ...holdings.map((h) => h.s.ret));
   const hi = Math.max(0, ...holdings.map((h) => h.s.ret));
   const span = hi - lo || 1;
@@ -193,44 +315,64 @@ function renderAnalytics(p) {
       const w = (Math.abs(st.ret) / span) * 100;
       const left = st.ret >= 0 ? zero : zero - w;
       return `<div class="perf">
-        <div class="small perf-name">${esc(asset.name)}</div>
+        <div class="small perf-name">${esc(classInfo(asset.cls).title)}</div>
         <div class="perf-track"><i class="zero" style="left:${zero}%"></i>
           <b class="${st.ret >= 0 ? 'bg-pos' : 'bg-neg'}" style="left:${left}%;width:${Math.max(w, 0.8)}%"></b></div>
         <div class="small num bold ${gainClass(st.ret)} perf-val">${st.hasValuation ? F.pctSigned(st.ret) : '—'}</div>
       </div>`;
     })
     .join('');
+  const topTypes = topPerformingTypes(p);
 
   return `
-  <section class="card">
-    <h3>Total return</h3>
+  <section class="card analytics-summary">
+    <div class="muted small">Total portfolio return</div>
     <div class="bigpct ${gainClass(summary.ret)}">${F.pctSigned(summary.ret)}
-      <span class="muted small">${F.signed(summary.totalGain)} on ${F.money(summary.invested)} bought</span></div>
+      <span class="muted small">${F.signed(summary.totalGain)} on ${F.money(summary.invested)} net contributions</span></div>
     ${summary.hasValuation ? '' : '<p class="muted small">Update Wallet Valuation for all current asset types to calculate return.</p>'}
+    ${valuationFreshnessNote(p)}
   </section>
 
-  <section class="card">
-    <h3>Value vs. invested capital</h3>
-    <div id="ana-chart" class="chart"></div>
-    ${rangePicker(ui.anaRange, 'ar')}
-  </section>
+  <div class="analytics-grid">
+    <section class="card">
+      <h3>Return by asset type</h3>
+      ${perf || '<p class="muted small">No asset types yet.</p>'}
+    </section>
 
-  <section class="card">
-    <h3>Return by asset type</h3>
-    ${perf || '<p class="muted small">No asset types yet.</p>'}
-  </section>
+    <section class="card">
+      <div class="head"><h3>Top Gainers</h3><span class="muted small">by asset type</span></div>
+      <p class="muted small analytics-note">Individual asset returns are unavailable because wallet valuations are recorded by type.</p>
+      ${topTypes.length ? topTypes.map(({ asset, s, gain }) => `<div class="row">
+        ${icon(classInfo(asset.cls).glyph, classInfo(asset.cls).color)}
+        <div class="grow"><div class="t">${esc(classInfo(asset.cls).title)}</div><div class="muted small">Absolute gain ${F.signed(gain)}</div></div>
+        <div class="right"><div class="t num pos">${F.pctSigned(s.ret)}</div><div class="muted small">return</div></div>
+      </div>`).join('') : '<p class="muted small">No positive valued returns to rank yet.</p>'}
+    </section>
 
-  <section class="card">
-    <h3>Wallet values by type</h3>
-    ${p.byClass().map((c) => `<div class="row">${icon(classInfo(c.cls).glyph, classInfo(c.cls).color)}
-      <div class="grow"><div class="t">${esc(classInfo(c.cls).title)}</div><div class="muted small">${c.hasValuation ? F.money(c.value) : 'Not valued'}</div></div>
-      <div class="t num ${gainClass(c.ret)}">${c.hasValuation ? F.pctSigned(c.ret) : '—'}</div></div>`).join('')}
-  </section>
+    <section class="card">
+      <div class="head"><div><h3>Monthly Cash Flow</h3><div class="muted small">Cash deposits and withdrawals</div></div><span class="muted small">12 months</span></div>
+      <div class="legend small muted"><span><i class="cash-in"></i>Deposits</span><span><i class="cash-out"></i>Withdrawals</span></div>
+      <div id="cash-flow-chart" class="chart"></div>
+    </section>
 
-  <section class="card">
-    <div class="head"><h3>Monthly net cash flow</h3><span class="muted small">last 12 months</span></div>
-    <div id="flow-chart" class="chart"></div>
-  </section>`;
+    <section class="card">
+      <h3>Value vs. net contributions</h3>
+      <div id="ana-chart" class="chart"></div>
+      ${rangePicker(ui.anaRange, 'ar')}
+    </section>
+
+    <section class="card">
+      <h3>Wallet values by type</h3>
+      ${p.byClass().map((c) => `<div class="row">${icon(classInfo(c.cls).glyph, classInfo(c.cls).color)}
+        <div class="grow"><div class="t">${esc(classInfo(c.cls).title)}</div><div class="muted small">${c.hasValuation ? F.money(c.value) : 'Not valued'}</div></div>
+        <div class="t num ${gainClass(c.ret)}">${c.hasValuation ? F.pctSigned(c.ret) : '—'}</div></div>`).join('') || '<p class="muted small">No asset types yet.</p>'}
+    </section>
+
+    <section class="card">
+      <div class="head"><div><h3>Monthly Investment Flows</h3><div class="muted small">Buys and sells</div></div><span class="muted small">12 months</span></div>
+      <div id="flow-chart" class="chart"></div>
+    </section>
+  </div>`;
 }
 
 const DAY_MS = 864e5;
@@ -337,15 +479,16 @@ function renderLogin() {
 
 // ---- Rendering -------------------------------------------------------------
 
-const TITLES = { overview: 'InvestTrack', activity: 'Transactions', analytics: 'Analytics', settings: 'Settings' };
+const TITLES = { overview: 'InvestTrack', activity: 'Activity', analytics: 'Analytics', settings: 'Settings' };
 
 function render() {
   const signedIn = neon.state.authenticated;
+  setActionMenu(false);
+  view.classList.toggle('wide', signedIn && ui.tab !== 'settings');
   $('.tabbar').hidden = !signedIn;
   document.querySelectorAll('[data-tab]').forEach((button) => { button.hidden = !signedIn; });
   $('#gear').hidden = !signedIn || ui.tab === 'settings';
-  $('#add').hidden = !signedIn || ui.tab === 'settings';
-  $('#wallet-value').hidden = !signedIn || ui.tab === 'settings';
+  $('#action-menu-toggle').hidden = !signedIn || ui.tab === 'settings';
   if (!signedIn) {
     $('#title').textContent = 'InvestTrack';
     view.innerHTML = renderLogin();
@@ -353,7 +496,7 @@ function render() {
   }
 
   const { assets, txs, valuations } = store.get();
-  const p = new Portfolio(assets, txs, valuations);
+  const p = new Portfolio(assets, txs, valuations, store.get().cashTxs);
   $('#title').textContent = TITLES[ui.tab];
   document.querySelectorAll('[data-tab]').forEach((b) => {
     const on = b.dataset.tab === ui.tab;
@@ -361,8 +504,7 @@ function render() {
     b.setAttribute('aria-current', on ? 'page' : 'false');
   });
   $('#gear').hidden = ui.tab === 'settings';
-  $('#add').hidden = ui.tab === 'settings';
-  $('#wallet-value').hidden = ui.tab === 'settings';
+  $('#action-menu-toggle').hidden = ui.tab === 'settings';
 
   view.innerHTML =
     ui.tab === 'overview' ? renderOverview(p)
@@ -378,7 +520,7 @@ function drawCharts(p) {
   if (hero) {
     const s = p.summary();
     const label = $('#hero-label'), value = $('#hero-value');
-    lineChart(hero, p.series(ui.heroRange), {
+    lineChart(hero, portfolioSeries(p, ui.heroRange), {
       height: 170,
       onHover: (pt) => {
         label.textContent = pt ? F.date(new Date(pt.t)) : 'Total portfolio';
@@ -393,9 +535,23 @@ function drawCharts(p) {
       fmtY: F.compact, fmtX: (t) => F.monthShort(new Date(t)),
     });
   }
+  const monthlyReturn = $('#monthly-return-chart');
+  if (monthlyReturn) {
+    bars(monthlyReturn, monthlyReturnItems(p), {
+      fmtY: F.compact,
+      ariaLabel: 'Monthly change in cumulative investment gain',
+    });
+  }
   const flow = $('#flow-chart');
   if (flow) {
-    bars(flow, p.monthlyFlows().map((m) => ({ label: F.monthNarrow(m.month), v: m.net })), { fmtY: F.compact });
+    bars(flow, p.monthlyFlows().map((m) => ({ label: F.monthNarrow(m.month), v: m.net })), {
+      fmtY: F.compact,
+      ariaLabel: 'Monthly investment cash flows from buys and sells',
+    });
+  }
+  const cashFlow = $('#cash-flow-chart');
+  if (cashFlow) {
+    groupedBars(cashFlow, monthlyCashFlowItems(p.cashTxs), { fmtY: F.compact });
   }
 }
 
@@ -458,9 +614,7 @@ function openSheet(tx = null) {
   <div class="scrim" data-close></div>
   <form class="sheet" id="tx-form" novalidate role="dialog" aria-modal="true" aria-label="${tx ? 'Edit transaction' : 'New transaction'}">
     <div class="sheet-head">
-      <button type="button" class="btn link" data-close>Cancel</button>
       <b>${tx ? 'Edit transaction' : 'New transaction'}</b>
-      <button type="submit" class="btn link strong" id="save" disabled>Save</button>
     </div>
     <div class="sheet-body">
       <div class="seg" id="kind-seg">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-kind="${k}" class="${k === f.kind ? 'on' : ''}">${v.title}</button>`).join('')}</div>
@@ -480,11 +634,13 @@ function openSheet(tx = null) {
         <div><label class="lbl" for="fees">Fees (€)</label><input id="fees" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" /></div>
         <div><label class="lbl">Date</label><input id="date" class="field" type="date" max="${isoDay()}" value="${f.date}" /></div>
       </div>
-      <label class="lbl" for="note">Additional Details</label>
-      <textarea id="note" class="field" placeholder="Optional notes or other details" maxlength="500" rows="3"></textarea>
-
       <div id="total" class="total" hidden><span class="muted">Net cash flow</span><b id="total-v" class="num"></b></div>
+      <p id="cash-ledger-warning" class="warn small" role="alert" hidden></p>
       ${tx ? '<button type="button" class="btn danger wide" id="del">Delete transaction</button>' : ''}
+      <div class="sheet-actions">
+        <button type="button" class="btn danger" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="save" disabled>Save</button>
+      </div>
     </div>
   </form>`;
 
@@ -494,7 +650,6 @@ function openSheet(tx = null) {
   if (tx) {
     g('amount').value = String(tx.amount);
     g('fees').value = tx.fees ? String(tx.fees) : '';
-    g('note').value = tx.note || '';
   }
 
   function sync() {
@@ -517,10 +672,24 @@ function openSheet(tx = null) {
     const assetOk = !!name && !!cls && (addingAsset
       ? !tx && f.kind === 'buy'
       : !!selectedAsset && (f.kind !== 'sell' || sellAssetAvailable));
+    const transactionForLedger = {
+      kind: f.kind,
+      amount,
+      fees,
+      date: g('date').value,
+    };
+    const otherTransactions = data.txs.filter((transaction) => transaction.id !== tx?.id);
+    const cashLedgerOk = !amountOk || !feesOk || !g('date').value ||
+      validCashLedger(data.cashTxs, [...otherTransactions, transactionForLedger]);
+    const cashWarning = g('cash-ledger-warning');
+    cashWarning.hidden = !amountOk || !feesOk || !g('date').value || cashLedgerOk;
+    cashWarning.textContent = f.kind === 'buy'
+      ? 'This purchase would make cash negative. Record the cash deposit first, using its original date.'
+      : 'This transaction would make cash negative. Check the cash history.';
     g('sell-empty').hidden = tx || f.kind !== 'sell' || heldAssets().length > 0;
     g('total').hidden = !amountOk;
     g('total-v').textContent = F.money(amount + (f.kind === 'buy' ? fees : -fees));
-    g('save').disabled = !(assetOk && amountOk && feesOk && !!g('date').value);
+    g('save').disabled = !(assetOk && amountOk && feesOk && !!g('date').value && cashLedgerOk);
   }
 
   form.addEventListener('input', sync);
@@ -578,7 +747,12 @@ function openSheet(tx = null) {
   g('del')?.addEventListener('click', () => {
     if (!confirm('Delete this transaction?')) return;
     const d = store.get();
-    d.txs = d.txs.filter((t) => t.id !== tx.id);
+    const remainingTransactions = d.txs.filter((t) => t.id !== tx.id);
+    if (!validCashLedger(d.cashTxs, remainingTransactions)) {
+      alert('Deleting this transaction would make the cash balance negative. Add or correct a cash deposit first.');
+      return;
+    }
+    d.txs = remainingTransactions;
     d.assets = d.assets.filter((a) => d.txs.some((t) => t.assetId === a.id));
     store.save();
     close();
@@ -619,8 +793,17 @@ function openSheet(tx = null) {
       amount: parseNum(g('amount').value),
       fees: parseNum(g('fees').value),
       date: g('date').value || isoDay(),
-      note: g('note').value.trim(),
+      note: tx?.note || '',
     };
+    const otherTransactions = d.txs.filter((transaction) => transaction.id !== rec.id);
+    if (!validCashLedger(d.cashTxs, [...otherTransactions, rec])) {
+      const warning = g('cash-ledger-warning');
+      warning.hidden = false;
+      warning.textContent = f.kind === 'buy'
+        ? 'This purchase would make cash negative. Record the cash deposit first, using its original date.'
+        : 'This transaction would make cash negative. Check the cash history.';
+      return;
+    }
     if (tx) d.txs[d.txs.findIndex((t) => t.id === tx.id)] = rec;
     else d.txs.push(rec);
     store.save();
@@ -640,9 +823,7 @@ function openValuationSheet() {
   <div class="scrim" data-close></div>
   <form class="sheet" id="valuation-form" novalidate role="dialog" aria-modal="true" aria-label="Update Wallet Valuation">
     <div class="sheet-head">
-      <button type="button" class="btn link" data-close>Cancel</button>
       <b>Update Wallet Valuation</b>
-      <button type="submit" class="btn link strong" id="save-valuation" disabled>Save</button>
     </div>
     <div class="sheet-body">
       <p class="muted small">Enter the current EUR value for each asset type in your wallet.</p>
@@ -651,6 +832,10 @@ function openValuationSheet() {
       ${types.length ? types.map((type) => `<label class="lbl">${esc(classInfo(type).title)} Value (€)
         <input class="field valuation-value" data-value-type="${esc(type)}" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>`).join('')
         : '<p class="muted small" style="margin-top:12px">Add a transaction first to create an asset type for your wallet.</p>'}
+      <div class="sheet-actions">
+        <button type="button" class="btn danger" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="save-valuation" disabled>Save</button>
+      </div>
     </div>
   </form>`;
 
@@ -688,6 +873,109 @@ function openValuationSheet() {
   sync();
 }
 
+function validCashLedger(cashTxs, txs) {
+  const changes = new Map();
+  const addChange = (date, amount) => changes.set(date, (changes.get(date) || 0) + amount);
+  for (const transaction of cashTxs) {
+    addChange(transaction.date, transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
+  }
+  for (const transaction of txs) {
+    addChange(transaction.date, cashFlow(transaction));
+  }
+
+  let balance = 0;
+  for (const [, dailyChange] of [...changes].sort(([left], [right]) => left.localeCompare(right))) {
+    balance += dailyChange;
+    if (balance < -0.005) return false;
+  }
+  return true;
+}
+
+function openCashSheet() {
+  const data = store.get();
+  let kind = 'deposit';
+  sheetRoot.innerHTML = `
+  <div class="scrim" data-close></div>
+  <form class="sheet" id="cash-form" novalidate role="dialog" aria-modal="true" aria-label="Cash">
+    <div class="sheet-head">
+      <b>Cash</b>
+    </div>
+    <div class="sheet-body">
+      <div class="seg" id="cash-kind-seg">
+        <button type="button" data-cash-kind="deposit" class="on">Deposit</button>
+        <button type="button" data-cash-kind="withdraw">Withdraw</button>
+      </div>
+      <label class="lbl" for="cash-amount">Amount (€)</label>
+      <input id="cash-amount" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" />
+      <label class="lbl" for="cash-date">Date</label>
+      <input id="cash-date" class="field" type="date" max="${isoDay()}" value="${isoDay()}" />
+      <p class="muted small" id="cash-balance-hint">Current cash balance: ${F.money(new Portfolio(data.assets, data.txs, data.valuations, data.cashTxs).cashBalance())}. Buys reduce cash and sells add net proceeds. If cash is negative, record the missing deposit using its original date.</p>
+      <div class="sheet-actions">
+        <button type="button" class="btn danger" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="save-cash" disabled>Save</button>
+      </div>
+    </div>
+  </form>`;
+
+  const form = $('#cash-form');
+  const save = $('#save-cash');
+  const amount = $('#cash-amount');
+  const date = $('#cash-date');
+  const close = () => {
+    sheetRoot.innerHTML = '';
+    document.body.classList.remove('modal');
+    document.removeEventListener('keydown', onEscape);
+  };
+  const sync = () => {
+    const raw = amount.value.trim();
+    const value = parseNum(raw);
+    const record = { kind, amount: value, date: date.value };
+    save.disabled = !raw || value <= 0 || !date.value ||
+      !validCashLedger([...data.cashTxs, record], data.txs);
+  };
+
+  form.querySelector('#cash-kind-seg').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-cash-kind]');
+    if (!button) return;
+    kind = button.dataset.cashKind;
+    form.querySelectorAll('[data-cash-kind]').forEach((item) => item.classList.toggle('on', item === button));
+    sync();
+  });
+  form.addEventListener('input', sync);
+  form.addEventListener('change', sync);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const record = {
+      id: store.uid(),
+      kind,
+      amount: parseNum(amount.value),
+      date: date.value,
+    };
+    if (!validCashLedger([...data.cashTxs, record], data.txs)) return;
+    data.cashTxs.push(record);
+    store.save();
+    close();
+    render();
+  });
+  form.parentElement.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close]')) close();
+  });
+  const onEscape = (event) => { if (event.key === 'Escape') close(); };
+  document.addEventListener('keydown', onEscape);
+  document.body.classList.add('modal');
+  amount.focus({ preventScroll: true });
+}
+
+function setActionMenu(open, focusFirst = false) {
+  const button = $('#action-menu-toggle');
+  const menu = $('#action-menu');
+  if (!button || !menu) return;
+  menu.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (open && focusFirst) menu.querySelector('[role="menuitem"]')?.focus();
+}
+
 // ---- Actions ---------------------------------------------------------------
 
 function download(name, text) {
@@ -718,7 +1006,7 @@ function afterSync(result) {
 
 function loadDemo() {
   const d = store.get();
-  if ((d.assets.length || d.txs.length || d.valuations.length) &&
+  if ((d.assets.length || d.txs.length || d.cashTxs.length || d.valuations.length) &&
     !confirm('This replaces your current data and will sync the demo portfolio to Neon. Continue?')) return;
   store.replaceAll({ ...demoData(), settings: d.settings });
   ui.tab = 'overview';
@@ -743,11 +1031,24 @@ async function wipeAll() {
 
 document.addEventListener('click', async (e) => {
   const t = e.target;
+  if (!t.closest('.action-menu')) setActionMenu(false);
+  if (t.closest('#action-menu-toggle')) {
+    const shouldOpen = $('#action-menu').hidden;
+    setActionMenu(shouldOpen, shouldOpen);
+    return;
+  }
+  const menuAction = t.closest('[data-menu-action]')?.dataset.menuAction;
+  if (menuAction) {
+    setActionMenu(false);
+    if (!neon.state.authenticated) return;
+    if (menuAction === 'cash') openCashSheet();
+    else if (menuAction === 'transaction') openSheet();
+    else if (menuAction === 'valuation') openValuationSheet();
+    return;
+  }
   const tab = t.closest('[data-tab]');
   if (tab) { ui.tab = tab.dataset.tab; render(); window.scrollTo(0, 0); return; }
   if (t.closest('#gear')) { ui.tab = 'settings'; render(); window.scrollTo(0, 0); return; }
-  if (t.closest('#add')) return openSheet();
-  if (t.closest('#wallet-value')) return openValuationSheet();
   const hr = t.closest('[data-hr]');
   if (hr) { ui.heroRange = hr.dataset.hr; return render(); }
   const ar = t.closest('[data-ar]');
@@ -793,11 +1094,36 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.addEventListener('keydown', (event) => {
+  const button = $('#action-menu-toggle');
+  const menu = $('#action-menu');
+  if (event.key === 'Escape' && !menu.hidden) {
+    event.preventDefault();
+    setActionMenu(false);
+    button.focus();
+    return;
+  }
+  if (event.target === button && event.key === 'ArrowDown') {
+    event.preventDefault();
+    setActionMenu(true, true);
+    return;
+  }
+  if (menu.hidden || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  const current = items.indexOf(document.activeElement);
+  const base = current < 0 ? (event.key === 'ArrowUp' ? items.length - 1 : -1) : current;
+  const index = event.key === 'Home' ? 0
+    : event.key === 'End' ? items.length - 1
+      : (base + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+  event.preventDefault();
+  items[index]?.focus();
+});
+
 document.addEventListener('input', (e) => {
   if (e.target.id === 'search') {
     ui.search = e.target.value;
     const { assets, txs, valuations } = store.get();
-    $('#activity-list').innerHTML = activityList(new Portfolio(assets, txs, valuations));
+    $('#activity-list').innerHTML = activityList(new Portfolio(assets, txs, valuations, store.get().cashTxs));
   }
 });
 

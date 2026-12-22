@@ -110,17 +110,20 @@ async function writeRemote(portfolio, expectedRevision, snapshotVersion = localV
 
 function hasPortfolio(portfolio) {
   return !!portfolio && Array.isArray(portfolio.assets) &&
-    (portfolio.assets.length > 0 || portfolio.txs.length > 0 || portfolio.valuations.length > 0);
+    (portfolio.assets.length > 0 || portfolio.txs.length > 0 ||
+      portfolio.cashTxs.length > 0 || portfolio.valuations.length > 0);
 }
 
 function samePortfolio(left, right) {
   return JSON.stringify({
     assets: left.assets,
     txs: left.txs,
+    cashTxs: left.cashTxs,
     valuations: left.valuations,
   }) === JSON.stringify({
     assets: right.assets,
     txs: right.txs,
+    cashTxs: right.cashTxs,
     valuations: right.valuations,
   });
 }

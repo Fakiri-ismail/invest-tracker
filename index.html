@@ -21,8 +21,17 @@
     <h1 id="title">InvestTrack</h1>
     <div class="top-actions">
       <button id="gear" class="round ghost" aria-label="Settings">⚙</button>
-      <button id="wallet-value" class="btn wallet-btn">Update Wallet Valuation</button>
-      <button id="add" class="round grad" aria-label="Add a transaction">+</button>
+      <div class="action-menu">
+        <button id="action-menu-toggle" class="round grad" aria-label="Open portfolio actions"
+          aria-haspopup="menu" aria-expanded="false" aria-controls="action-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+        <div id="action-menu" class="action-menu-list" role="menu" aria-label="Portfolio actions" hidden>
+          <button type="button" role="menuitem" data-menu-action="cash"><span aria-hidden="true">€</span>Cash</button>
+          <button type="button" role="menuitem" data-menu-action="transaction"><span aria-hidden="true">↗</span>New Transaction</button>
+          <button type="button" role="menuitem" data-menu-action="valuation"><span aria-hidden="true">◉</span>Wallet Value</button>
+        </div>
+      </div>
     </div>
   </header>
 

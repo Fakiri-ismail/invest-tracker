@@ -8,7 +8,7 @@ export function defaultCurrency() {
 }
 
 function blank() {
-  return { assets: [], txs: [], valuations: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
+  return { assets: [], txs: [], cashTxs: [], valuations: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
 }
 
 function localSettings(settings = {}) {
@@ -23,7 +23,12 @@ function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && Array.isArray(raw.assets) && Array.isArray(raw.txs) && Array.isArray(raw.valuations)) {
-      return { ...blank(), ...raw, settings: localSettings(raw.settings) };
+      return {
+        ...blank(),
+        ...raw,
+        cashTxs: Array.isArray(raw.cashTxs) ? raw.cashTxs : [],
+        settings: localSettings(raw.settings),
+      };
     }
     const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
     if (legacy?.settings) {
@@ -55,7 +60,12 @@ export function save({ touch = true } = {}) {
 
 /** Replace everything because the user asked for it (demo, wipe, file import). */
 export function replaceAll(next) {
-  data = { ...blank(), ...next, settings: localSettings(next.settings) };
+  data = {
+    ...blank(),
+    ...next,
+    cashTxs: Array.isArray(next.cashTxs) ? next.cashTxs : [],
+    settings: localSettings(next.settings),
+  };
   save();
 }
 
@@ -65,6 +75,7 @@ export function restoreData(remote) {
     ...blank(),
     assets: remote.assets,
     txs: remote.txs,
+    cashTxs: remote.cashTxs || [],
     valuations: remote.valuations,
     updatedAt: remote.updatedAt || Date.now(),
     settings: localSettings({ ...data.settings, ...(remote.settings || {}) }),
@@ -72,7 +83,7 @@ export function restoreData(remote) {
   persist();
 }
 
-export const hasData = (d = data) => d.assets.length > 0;
+export const hasData = (d = data) => d.assets.length > 0 || d.cashTxs.length > 0;
 
 /** What gets backed up: portfolio data only, never device settings or tokens. */
 export function snapshot() {
@@ -83,6 +94,7 @@ export function snapshot() {
     exportedAt: new Date().toISOString(),
     assets: data.assets,
     txs: data.txs,
+    cashTxs: data.cashTxs,
     valuations: data.valuations,
     settings: { currency: 'EUR' },
   };
@@ -111,6 +123,29 @@ export function parseBackup(text) {
       throw new Error('Backup contains invalid transactions');
     }
   }
+  const cashTxs = d.cashTxs ?? [];
+  if (!Array.isArray(cashTxs) || cashTxs.some((t) => !t || typeof t.id !== 'string' || !t.id ||
+    !['deposit', 'withdraw'].includes(t.kind) || typeof t.date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(t.date) || !Number.isFinite(Date.parse(`${t.date}T12:00:00`)) ||
+    !Number.isFinite(t.amount) || t.amount <= 0 ||
+    (t.note !== undefined && (typeof t.note !== 'string' || t.note.length > 500)))) {
+    throw new Error('Backup contains invalid cash activity');
+  }
+  let cashBalance = 0;
+  let cashDate = '';
+  let dailyCashChange = 0;
+  for (const transaction of [...cashTxs].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (cashDate && transaction.date !== cashDate) {
+      cashBalance += dailyCashChange;
+      if (cashBalance < 0) throw new Error('Backup contains a cash withdrawal that exceeds the balance');
+      dailyCashChange = 0;
+    }
+    cashDate = transaction.date;
+    dailyCashChange += transaction.kind === 'deposit' ? transaction.amount : -transaction.amount;
+  }
+  if (cashBalance + dailyCashChange < 0) {
+    throw new Error('Backup contains a cash withdrawal that exceeds the balance');
+  }
   for (const valuation of d.valuations) {
     if (!valuation || typeof valuation.id !== 'string' || typeof valuation.date !== 'string' ||
       !Number.isFinite(Date.parse(valuation.date)) || !valuation.values || typeof valuation.values !== 'object' ||
@@ -119,5 +154,5 @@ export function parseBackup(text) {
       throw new Error('Backup contains invalid wallet valuations');
     }
   }
-  return d;
+  return { ...d, cashTxs };
 }

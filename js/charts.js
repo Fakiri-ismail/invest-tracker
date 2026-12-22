@@ -133,8 +133,8 @@ export function donut(slices, size = 132) {
     <g transform="rotate(-90 60 60)">${arcs}</g></svg>`;
 }
 
-/** Vertical bars for monthly flows: items [{label, v}] */
-export function bars(el, items, { height = 160, fmtY = String } = {}) {
+/** Vertical bars for monthly values: items [{label, v}] */
+export function bars(el, items, { height = 160, fmtY = String, ariaLabel = 'Monthly values' } = {}) {
   const W = Math.max(el.clientWidth || 340, 200);
   const H = height, padL = 4, padR = 50, padT = 8, padB = 20;
   const max = Math.max(0, ...items.map((i) => i.v));
@@ -143,6 +143,7 @@ export function bars(el, items, { height = 160, fmtY = String } = {}) {
   const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
   const bw = (W - padL - padR) / items.length;
   const zero = Y(0);
+  const grad = nid('bar');
   let out = '';
   for (let k = 0; k < 3; k++) {
     const v = min + (span * (k + 0.5)) / 3;
@@ -154,12 +155,55 @@ export function bars(el, items, { height = 160, fmtY = String } = {}) {
     const w = bw * 0.64;
     const y = Y(Math.max(it.v, 0));
     const h = Math.max(Math.abs(Y(it.v) - zero), it.v === 0 ? 0 : 1);
-    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${it.v >= 0 ? 'url(#barGrad)' : '#E5AE24'}"/>`;
+    out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${it.v >= 0 ? `url(#${grad})` : '#C94F57'}"/>`;
     if (i % 2 === (items.length % 2 === 0 ? 1 : 0)) {
       out += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${it.label}</text>`;
     }
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Monthly contributions">
-    <defs><linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16834A"/><stop offset="1" stop-color="#57B875"/></linearGradient></defs>
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${ariaLabel}">
+    <defs><linearGradient id="${grad}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16834A"/><stop offset="1" stop-color="#57B875"/></linearGradient></defs>
+    ${out}</svg>`;
+}
+
+/** Grouped monthly deposits and withdrawals: items [{label, deposits, withdrawals}] */
+export function groupedBars(el, items, { height = 160, fmtY = String } = {}) {
+  if (!items.length) {
+    el.innerHTML = '<div class="chart-empty">No cash activity in this period</div>';
+    return;
+  }
+  const W = Math.max(el.clientWidth || 340, 200);
+  const H = height, padL = 4, padR = 50, padT = 8, padB = 20;
+  const max = Math.max(0, ...items.flatMap((item) => [item.deposits, item.withdrawals]));
+  if (max === 0) {
+    el.innerHTML = '<div class="chart-empty">No cash activity in this period</div>';
+    return;
+  }
+  const Y = (value) => padT + (1 - value / max) * (H - padT - padB);
+  const groupWidth = (W - padL - padR) / items.length;
+  const barWidth = groupWidth * 0.3;
+  const grad = nid('cash');
+  let out = '';
+  for (let tick = 0; tick < 3; tick += 1) {
+    const value = (max * (tick + 1)) / 3;
+    const y = Y(value);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" class="grid"/>
+      <text x="${W - padR + 6}" y="${y + 3.5}" class="axis">${fmtY(value)}</text>`;
+  }
+  items.forEach((item, index) => {
+    const center = padL + index * groupWidth + groupWidth / 2;
+    [
+      { value: item.deposits, x: center - barWidth - 1, fill: `url(#${grad})` },
+      { value: item.withdrawals, x: center + 1, fill: '#C94F57' },
+    ].forEach(({ value, x, fill }) => {
+      if (value <= 0) return;
+      const y = Y(value);
+      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.max(H - padB - y, 1).toFixed(1)}" rx="3" fill="${fill}"/>`;
+    });
+    if (index % 2 === (items.length % 2 === 0 ? 1 : 0)) {
+      out += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${item.label}</text>`;
+    }
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Monthly cash deposits and withdrawals">
+    <defs><linearGradient id="${grad}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16834A"/><stop offset="1" stop-color="#57B875"/></linearGradient></defs>
     ${out}</svg>`;
 }

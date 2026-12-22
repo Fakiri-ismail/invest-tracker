@@ -21,6 +21,22 @@ export function isoDay(date = new Date()) {
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
 }
 
+function weightedFlows(flows, at) {
+  const endDate = isoDay(new Date(at));
+  const relevant = flows.filter((flow) => flow.date <= endDate);
+  if (!relevant.length) return 0;
+
+  const end = tsOf(endDate);
+  const start = Math.min(...relevant.map((flow) => tsOf(flow.date)));
+  const span = end - start;
+  if (span <= 0) return relevant.reduce((sum, flow) => sum + flow.amount, 0);
+
+  return relevant.reduce((sum, flow) => {
+    const weight = Math.max(0, Math.min(1, (end - tsOf(flow.date)) / span));
+    return sum + flow.amount * weight;
+  }, 0);
+}
+
 export function cashFlow(t) {
   const amount = t.amount || 0;
   const fees = t.fees || 0;
@@ -30,17 +46,31 @@ export function cashFlow(t) {
 }
 
 export class Portfolio {
-  constructor(assets, txs, valuations = []) {
+  constructor(assets, txs, valuations = [], cashTxs = []) {
     this.assets = assets;
     this.assetById = new Map(assets.map((asset) => [asset.id, asset]));
     this.txs = [...txs].sort((a, b) => a.date.localeCompare(b.date));
+    this.cashTxs = [...cashTxs].sort((a, b) => a.date.localeCompare(b.date));
     this.valuations = [...valuations].sort((a, b) => a.date.localeCompare(b.date));
     this.types = [...new Set(assets.map((a) => a.cls).filter(Boolean))];
   }
 
   get earliest() {
-    const dates = [...this.txs, ...this.valuations].map((x) => tsOf(x.date));
+    const dates = [...this.txs, ...this.cashTxs, ...this.valuations].map((x) => tsOf(x.date));
     return dates.length ? Math.min(...dates) : null;
+  }
+
+  cashBalance(at = Date.now()) {
+    const throughDate = isoDay(new Date(at));
+    const externalFlows = this.cashTxs.reduce((balance, transaction) => {
+      if (transaction.date > throughDate) return balance;
+      return balance + (transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
+    }, 0);
+    const investmentFlows = this.txs.reduce((balance, transaction) => {
+      if (transaction.date > throughDate) return balance;
+      return balance + cashFlow(transaction);
+    }, 0);
+    return externalFlows + investmentFlows;
   }
 
   valuationAt(at = Date.now()) {
@@ -69,8 +99,9 @@ export class Portfolio {
 
   flowsByType(at = Date.now()) {
     const flows = Object.fromEntries(this.types.map((type) => [type, 0]));
+    const throughDate = isoDay(new Date(at));
     for (const tx of this.txs) {
-      if (tsOf(tx.date) > at) break;
+      if (tx.date > throughDate) break;
       const asset = this.assetById.get(tx.assetId);
       if (asset) flows[asset.cls] = (flows[asset.cls] || 0) + cashFlow(tx);
     }
@@ -78,18 +109,29 @@ export class Portfolio {
   }
 
   summary(at = Date.now()) {
-    const hasValuation = this.hasCompleteValuation(at);
+    const hasValuation = this.types.length
+      ? this.hasCompleteValuation(at)
+      : this.cashTxs.some((transaction) => transaction.date <= isoDay(new Date(at)));
     const values = this.valuesAt(at);
-    const value = this.types.reduce((sum, type) => sum + (Number(values[type]) || 0), 0);
-    let invested = 0;
-    let netFlows = 0;
-    for (const tx of this.txs) {
-      if (tsOf(tx.date) > at) break;
-      netFlows += cashFlow(tx);
-      if (tx.kind === 'buy') invested += tx.amount + (tx.fees || 0);
-    }
-    const totalGain = hasValuation ? value + netFlows : 0;
-    return { value, invested, totalGain, ret: hasValuation && invested > 0 ? totalGain / invested : 0, hasValuation };
+    const investmentValue = this.types.reduce((sum, type) => sum + (Number(values[type]) || 0), 0);
+    const cashBalance = this.cashBalance(at);
+    const value = investmentValue + cashBalance;
+    const invested = this.cashTxs.reduce((sum, transaction) => {
+      if (transaction.date > isoDay(new Date(at))) return sum;
+      return sum + (transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
+    }, 0);
+    const weightedInvested = weightedFlows(this.cashTxs.map((transaction) => ({
+      date: transaction.date,
+      amount: transaction.kind === 'deposit' ? transaction.amount : -transaction.amount,
+    })), at);
+    const totalGain = hasValuation ? value - invested : 0;
+    return {
+      value,
+      invested,
+      totalGain,
+      ret: hasValuation && weightedInvested > 0 ? totalGain / weightedInvested : 0,
+      hasValuation,
+    };
   }
 
   rangeStart(range) {
@@ -130,15 +172,22 @@ export class Portfolio {
     const values = this.valuesAt();
     const flows = this.flowsByType();
     return this.types.map((cls) => {
-      const invested = this.txs
-        .filter((tx) => tx.kind === 'buy' && this.assetById.get(tx.assetId)?.cls === cls)
-        .reduce((sum, tx) => sum + tx.amount + (tx.fees || 0), 0);
+      const transactions = this.txs.filter((tx) => this.assetById.get(tx.assetId)?.cls === cls);
       const value = Number(values[cls]) || 0;
       const totalGain = value + (flows[cls] || 0);
       const hasValuation = this.hasTypeValuation(cls);
+      const weightedInvested = weightedFlows(transactions.map((tx) => ({
+        date: tx.date,
+        amount: -cashFlow(tx),
+      })), Date.now());
       return {
         asset: { name: CLASSES[cls]?.title || cls, cls },
-        s: { value, ret: hasValuation && invested > 0 ? totalGain / invested : 0, hasValuation },
+        s: {
+          value,
+          gain: totalGain,
+          ret: hasValuation && weightedInvested > 0 ? totalGain / weightedInvested : 0,
+          hasValuation,
+        },
       };
     }).sort((a, b) => b.s.value - a.s.value);
   }
@@ -192,10 +241,15 @@ export function demoData() {
   add(btc, 'buy', 3200, ago(7), 8);
   add(btc, 'buy', 1800, ago(4), 6);
   add(fund, 'buy', 5000, ago(8), 25);
+  const firstTransactionDate = txs.map((transaction) => transaction.date).sort()[0];
+  const openingCash = txs
+    .filter((transaction) => transaction.kind === 'buy')
+    .reduce((sum, transaction) => sum + transaction.amount + transaction.fees, 0);
 
   return {
     assets: [world, apple, btc, fund],
     txs,
+    cashTxs: [{ id: id(), kind: 'deposit', amount: openingCash, date: firstTransactionDate }],
     valuations: [{
       id: id(),
       date: ago(0, 1),

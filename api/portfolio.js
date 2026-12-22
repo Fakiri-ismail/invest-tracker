@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { database } from '../lib/server/database.js';
 import { isAuthenticated } from '../lib/server/session.js';
-import { validatePortfolio } from '../lib/server/portfolio.js';
+import { fromRelationalRows, toRelationalRecords } from '../lib/server/portfolio.js';
 import { handlePreflight, setCorsHeaders } from '../lib/server/cors.js';
 
 function reply(res, status, body) {
@@ -25,39 +26,146 @@ export default async function handler(req, res) {
   try {
     const sql = await database();
     if (req.method === 'GET') {
-      const rows = await sql`
-        SELECT payload, revision, updated_at
-        FROM investtrack_portfolio
-        WHERE id = 1
-      `;
-      if (!rows.length) return reply(res, 200, { portfolio: null });
+      const [stateRows, assets, transactions, cashOperations, valuations, valuationValues] =
+        await sql.transaction([
+          sql`SELECT revision, updated_at FROM portfolio_state WHERE id = 1`,
+          sql`
+            SELECT id, asset_type_id, name
+            FROM assets ORDER BY name, id
+          `,
+          sql`
+            SELECT id, asset_id, transaction_type, amount, fees, transaction_date
+            FROM transactions ORDER BY transaction_date, id
+          `,
+          sql`
+            SELECT id, operation_type, amount, operation_date
+            FROM cash_operations ORDER BY operation_date, id
+          `,
+          sql`
+            SELECT id, valuation_date
+            FROM wallet_valuations ORDER BY sort_order, id
+          `,
+          sql`
+            SELECT valuation_id, asset_type_id, value_eur
+            FROM wallet_valuation_values ORDER BY valuation_id, asset_type_id
+          `,
+        ], { isolationLevel: 'RepeatableRead', readOnly: true });
+      if (!stateRows.length) throw new Error('InvestTrack database state is missing.');
+      const revision = Number(stateRows[0].revision);
+      if (revision === 0 && !assets.length && !transactions.length &&
+        !cashOperations.length && !valuations.length) {
+        return reply(res, 200, { portfolio: null, revision: 0 });
+      }
       return reply(res, 200, {
-        portfolio: rows[0].payload,
-        revision: Number(rows[0].revision),
-        updatedAt: rows[0].updated_at,
+        portfolio: fromRelationalRows({
+          state: stateRows[0],
+          assets,
+          transactions,
+          cashOperations,
+          valuations,
+          valuationValues,
+        }),
+        revision,
+        updatedAt: stateRows[0].updated_at,
       });
     }
 
-    let portfolio;
+    let records;
     try {
-      portfolio = validatePortfolio(req.body?.portfolio);
+      records = toRelationalRecords(req.body?.portfolio);
     } catch (error) {
       return reply(res, 400, { error: error.message });
     }
     const expectedRevision = req.body?.expectedRevision;
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
+      expectedRevision >= Number.MAX_SAFE_INTEGER) {
       return reply(res, 400, { error: 'Invalid database revision.' });
     }
-    const rows = await sql`
-      INSERT INTO investtrack_portfolio (id, payload, revision, updated_at)
-      VALUES (1, ${JSON.stringify(portfolio)}::jsonb, 1, now())
-      ON CONFLICT (id) DO UPDATE
-      SET payload = EXCLUDED.payload,
-          revision = investtrack_portfolio.revision + 1,
-          updated_at = now()
-      WHERE investtrack_portfolio.revision = ${expectedRevision}
-      RETURNING revision, updated_at
-    `;
+    const writeToken = randomUUID();
+    const [rows] = await sql.transaction([
+      sql`
+        UPDATE portfolio_state
+        SET revision = revision + 1, updated_at = now(), write_token = ${writeToken}
+        WHERE id = 1 AND revision = ${expectedRevision}
+        RETURNING revision, updated_at
+      `,
+      sql`
+        DELETE FROM wallet_valuation_values
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        DELETE FROM wallet_valuations
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        DELETE FROM transactions
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        DELETE FROM cash_operations
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        DELETE FROM assets
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        DELETE FROM asset_types
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO asset_types (id)
+        SELECT record.id
+        FROM jsonb_to_recordset(${JSON.stringify(records.assetTypes)}::jsonb) AS record(id text)
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO assets (id, asset_type_id, name)
+        SELECT record.id, record.asset_type_id, record.name
+        FROM jsonb_to_recordset(${JSON.stringify(records.assets)}::jsonb) AS record(
+          id text, asset_type_id text, name text
+        )
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO transactions (
+          id, asset_id, transaction_type, amount, fees, transaction_date
+        )
+        SELECT record.id, record.asset_id, record.transaction_type, record.amount, record.fees,
+          record.transaction_date
+        FROM jsonb_to_recordset(${JSON.stringify(records.transactions)}::jsonb) AS record(
+          id text, asset_id text, transaction_type text, amount numeric, fees numeric,
+          transaction_date date
+        )
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO cash_operations (
+          id, operation_type, amount, operation_date
+        )
+        SELECT record.id, record.operation_type, record.amount, record.operation_date
+        FROM jsonb_to_recordset(${JSON.stringify(records.cashOperations)}::jsonb) AS record(
+          id text, operation_type text, amount numeric, operation_date date
+        )
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO wallet_valuations (id, valuation_date, sort_order)
+        SELECT record.id, record.valuation_date, record.sort_order
+        FROM jsonb_to_recordset(${JSON.stringify(records.valuations)}::jsonb) AS record(
+          id text, valuation_date date, sort_order integer
+        )
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+      sql`
+        INSERT INTO wallet_valuation_values (valuation_id, asset_type_id, value_eur)
+        SELECT record.valuation_id, record.asset_type_id, record.value_eur
+        FROM jsonb_to_recordset(${JSON.stringify(records.valuationValues)}::jsonb) AS record(
+          valuation_id text, asset_type_id text, value_eur numeric
+        )
+        WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
+      `,
+    ]);
     if (!rows.length) return reply(res, 409, { error: 'The database changed on another device.' });
     return reply(res, 200, {
       revision: Number(rows[0].revision),

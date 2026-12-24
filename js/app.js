@@ -12,6 +12,8 @@ const ui = {
   tab: 'overview',
   heroRange: '6M',
   filter: 'all',
+  activityFrom: '',
+  activityTo: '',
   search: '',
   breakdownFilter: 'etf',
 };
@@ -118,7 +120,7 @@ function txRow(t, asset) {
   const cf = cashFlow(t);
   const c = classInfo(asset?.cls);
   return `<button class="row tx" data-edit="${t.id}">
-    ${icon(k.glyph, k.color)}
+    ${activityIcon(t.kind)}
     <div class="grow"><div class="t">${esc(asset?.name ?? 'Unknown')}</div>
       <div class="muted small">${esc(c.title)} · ${k.title} · ${F.date(t.date)}</div></div>
     <div class="right"><div class="t num">${F.money(t.amount)}</div>
@@ -126,10 +128,22 @@ function txRow(t, asset) {
   </button>`;
 }
 
+const ACTIVITY_ICONS = {
+  buy: { glyph: '↗', color: '#16834A' },
+  sell: { glyph: '↘', color: '#C94F57' },
+  deposit: { glyph: '↓', color: '#16834A' },
+  withdraw: { glyph: '↑', color: '#E5AE24' },
+};
+
+function activityIcon(kind) {
+  const { glyph, color } = ACTIVITY_ICONS[kind];
+  return icon(glyph, color);
+}
+
 function cashRow(transaction) {
   const isDeposit = transaction.kind === 'deposit';
   return `<button type="button" class="row tx" data-edit-cash="${esc(transaction.id)}">
-    ${icon(isDeposit ? '↓' : '↑', isDeposit ? '#16834A' : '#E5AE24')}
+    ${activityIcon(transaction.kind)}
     <div class="grow"><div class="t">${isDeposit ? 'Cash deposit' : 'Cash withdrawal'}</div>
       <div class="muted small">${F.date(transaction.date)}${transaction.note ? ` · ${esc(transaction.note)}` : ''}</div></div>
     <div class="t num ${isDeposit ? 'pos' : 'neg'}">${isDeposit ? '+' : '−'}${F.money(transaction.amount)}</div>
@@ -290,7 +304,10 @@ function activityList(p) {
       .filter((transaction) => !query ||
         `cash ${transaction.kind} ${transaction.note || ''}`.toLowerCase().includes(query))
       .map((transaction) => ({ date: transaction.date, html: cashRow(transaction) })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
+  ]
+    .filter(({ date }) => (!ui.activityFrom || date >= ui.activityFrom) &&
+      (!ui.activityTo || date <= ui.activityTo))
+    .sort((a, b) => b.date.localeCompare(a.date));
   if (!rows.length) {
     const hasActivity = store.get().txs.length || store.get().cashTxs.length;
     return `<div class="card empty small"><p class="muted">${hasActivity ? 'No activity matches your filters.' : 'No activity yet. Tap + to record your first one.'}</p></div>`;
@@ -302,9 +319,26 @@ function activityList(p) {
     groups.get(key).push(row);
   }
   return [...groups.entries()]
-    .map(([key, list]) => `<h4 class="month">${F.month(new Date(key + '-01T12:00:00'))}</h4>
-      <div class="card list">${list.map((row) => row.html).join('')}</div>`)
+    .map(([key, list]) => `<section class="activity-month">
+      <h4 class="month">${F.month(new Date(key + '-01T12:00:00'))}</h4>
+      <div class="card list">${list.map((row) => row.html).join('')}</div>
+    </section>`)
     .join('');
+}
+
+function refreshActivityList() {
+  const list = $('#activity-list');
+  if (!list) return;
+  const { assets, txs, valuations, cashTxs } = store.get();
+  list.innerHTML = activityList(new Portfolio(assets, txs, valuations, cashTxs));
+}
+
+function updateActivityDateFilter(target) {
+  if (target.id === 'activity-from') ui.activityFrom = target.value;
+  else ui.activityTo = target.value;
+  const clear = $('[data-clear-activity-dates]');
+  if (clear) clear.disabled = !ui.activityFrom && !ui.activityTo;
+  refreshActivityList();
 }
 
 function renderActivity(p) {
@@ -318,8 +352,17 @@ function renderActivity(p) {
     .map(([key, title]) => `<button class="pill ${ui.filter === key ? 'on' : ''}" aria-pressed="${ui.filter === key}" data-filter="${key}">${title}</button>`)
     .join('');
   return `
-    <input id="search" class="search" type="search" placeholder="Search an asset or detail" value="${esc(ui.search)}" autocomplete="off" />
+    <input id="search" class="search" type="search" placeholder="Search an asset" value="${esc(ui.search)}" autocomplete="off" />
     <div class="pills">${chips}</div>
+    <div class="activity-date-filter">
+      <label class="activity-date-field" for="activity-from">From
+        <input class="field" type="date" id="activity-from" value="${esc(ui.activityFrom)}" />
+      </label>
+      <label class="activity-date-field" for="activity-to">To
+        <input class="field" type="date" id="activity-to" value="${esc(ui.activityTo)}" />
+      </label>
+      <button class="btn activity-date-clear" type="button" data-clear-activity-dates ${ui.activityFrom || ui.activityTo ? '' : 'disabled'}>Clear dates</button>
+    </div>
     <div id="activity-list">${activityList(p)}</div>`;
 }
 
@@ -1079,6 +1122,16 @@ document.addEventListener('click', async (e) => {
   if (t.closest('#gear')) { ui.tab = 'settings'; render(); window.scrollTo(0, 0); return; }
   const hr = t.closest('[data-hr]');
   if (hr) { ui.heroRange = hr.dataset.hr; return render(); }
+  const clearActivityDates = t.closest('[data-clear-activity-dates]');
+  if (clearActivityDates) {
+    ui.activityFrom = '';
+    ui.activityTo = '';
+    $('#activity-from').value = '';
+    $('#activity-to').value = '';
+    clearActivityDates.disabled = true;
+    refreshActivityList();
+    return;
+  }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
   const breakdownFilter = t.closest('[data-breakdown-filter]');
@@ -1157,12 +1210,15 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'search') {
     ui.search = e.target.value;
-    const { assets, txs, valuations } = store.get();
-    $('#activity-list').innerHTML = activityList(new Portfolio(assets, txs, valuations, store.get().cashTxs));
+    refreshActivityList();
   }
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'activity-from' || e.target.id === 'activity-to') {
+    updateActivityDateFilter(e.target);
+    return;
+  }
   if (e.target.id === 'import-file') {
     const file = e.target.files[0];
     if (!file) return;

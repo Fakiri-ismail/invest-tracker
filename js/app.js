@@ -129,15 +129,15 @@ function txRow(t, asset) {
 }
 
 const ACTIVITY_ICONS = {
-  buy: { glyph: '↗', color: '#16834A' },
-  sell: { glyph: '↘', color: '#C94F57' },
-  deposit: { glyph: '↓', color: '#16834A' },
-  withdraw: { glyph: '↑', color: '#E5AE24' },
+  buy: { image: 'buy.png', color: '#2062A9' },
+  sell: { image: 'sell.png', color: '#E5AE24' },
+  deposit: { image: 'down.png', color: '#57B875' },
+  withdraw: { image: 'down.png', color: '#FB7185' },
 };
 
 function activityIcon(kind) {
-  const { glyph, color } = ACTIVITY_ICONS[kind];
-  return icon(glyph, color);
+  const { image, color } = ACTIVITY_ICONS[kind];
+  return `<span class="ico activity-icon" style="--c:${color};--activity-icon:url('./icons/${image}')" aria-hidden="true"><span></span></span>`;
 }
 
 function cashRow(transaction) {

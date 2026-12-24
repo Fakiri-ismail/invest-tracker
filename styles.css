@@ -172,6 +172,7 @@ main.wide { max-width: 1120px; }
 .legend i.cash-out { background: #C94F57; }
 
 .ico { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; }
+.activity-icon > span { width: 22px; height: 22px; background: var(--c); -webkit-mask: var(--activity-icon) center / contain no-repeat; mask: var(--activity-icon) center / contain no-repeat; }
 
 .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; width: 100%; text-align: left; }
 .row + .row { border-top: 1px solid var(--line); }

@@ -582,9 +582,12 @@ function openSheet(tx = null) {
     if (transaction.assetId !== assetId || transaction.date > isoDay()) return sum;
     return sum + (transaction.kind === 'buy' ? transaction.amount : -transaction.amount);
   }, 0);
-  const heldAssets = () => data.assets.filter((asset) => netPurchasedAmount(asset.id) > 0);
+  const heldAssets = () => data.assets.filter((asset) =>
+    asset.isActive !== false && netPurchasedAmount(asset.id) > 0);
   const assetsForType = (cls, kind = f.kind) => data.assets.filter((asset) =>
-    asset.cls === cls && (kind !== 'sell' || tx || netPurchasedAmount(asset.id) > 0));
+    asset.cls === cls && (kind !== 'sell' ||
+      ((asset.isActive !== false || asset.id === tx?.assetId) &&
+        (tx || netPurchasedAmount(asset.id) > 0))));
   const typesForKind = (kind) => {
     if (kind !== 'sell') return types;
     if (tx) return txAsset ? [txAsset.cls] : [];
@@ -628,6 +631,10 @@ function openSheet(tx = null) {
       <select id="asset-select" class="field" ${tx ? 'disabled' : ''}>${assetOptions(initialCls, initialAssetId)}</select>
       <input id="asset-new-name" class="field" placeholder="New asset name" maxlength="60" autocomplete="off" aria-label="New asset name" ${addingAsset ? '' : 'hidden'} />
       <p id="sell-empty" class="muted small" hidden>No assets are currently available to sell. Add a Buy transaction first.</p>
+      <label id="sell-entire-row" class="check-row" hidden>
+        <input id="sell-entire" type="checkbox" />
+        <span>Sell Entire Asset</span>
+      </label>
       <label class="lbl" for="amount">Amount (€)</label>
       <input id="amount" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" />
       <div class="two">
@@ -687,6 +694,7 @@ function openSheet(tx = null) {
       ? 'This purchase would make cash negative. Record the cash deposit first, using its original date.'
       : 'This transaction would make cash negative. Check the cash history.';
     g('sell-empty').hidden = tx || f.kind !== 'sell' || heldAssets().length > 0;
+    g('sell-entire-row').hidden = f.kind !== 'sell';
     g('total').hidden = !amountOk;
     g('total-v').textContent = F.money(amount + (f.kind === 'buy' ? fees : -fees));
     g('save').disabled = !(assetOk && amountOk && feesOk && !!g('date').value && cashLedgerOk);
@@ -716,6 +724,7 @@ function openSheet(tx = null) {
       ? g('asset-new-name').value.trim()
       : data.assets.find((asset) => asset.id === g('asset-select').value)?.name ?? '';
     f.kind = b.dataset.kind;
+    g('sell-entire').checked = false;
     addingAsset = false;
     g('kind-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     const availableTypes = typesForKind(f.kind);
@@ -774,7 +783,8 @@ function openSheet(tx = null) {
         : d.assets.find((asset) => asset.id === g('asset-select').value)?.name ?? '';
       const existingAsset = d.assets.find((asset) =>
         asset.cls === cls && asset.name.toLowerCase() === name.toLowerCase() &&
-        (f.kind !== 'sell' || netPurchasedAmount(asset.id, d.txs) > 0));
+        (f.kind !== 'sell' ||
+          (asset.isActive !== false && netPurchasedAmount(asset.id, d.txs) > 0)));
       if (f.kind === 'sell' && !existingAsset) return;
       if (addingAsset) {
         if (f.kind !== 'buy') return;
@@ -806,6 +816,8 @@ function openSheet(tx = null) {
     }
     if (tx) d.txs[d.txs.findIndex((t) => t.id === tx.id)] = rec;
     else d.txs.push(rec);
+    const savedAsset = d.assets.find((asset) => asset.id === assetId);
+    if (savedAsset) savedAsset.isActive = f.kind !== 'sell' || !g('sell-entire').checked;
     store.save();
     close();
     render();

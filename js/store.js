@@ -112,7 +112,8 @@ export function parseBackup(text) {
   }
   if (d.assets.some((asset) => !asset || typeof asset.id !== 'string' ||
     typeof asset.name !== 'string' || !asset.name.trim() ||
-    typeof asset.cls !== 'string' || !asset.cls.trim())) {
+    typeof asset.cls !== 'string' || !asset.cls.trim() ||
+    (asset.isActive !== undefined && typeof asset.isActive !== 'boolean'))) {
     throw new Error('Backup contains invalid assets');
   }
   const ids = new Set(d.assets.map((asset) => asset.id));

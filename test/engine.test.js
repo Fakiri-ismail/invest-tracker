@@ -1,6 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, assetTypesHeldAt, cashLedgerValid } from '../js/engine.js';
+import { Portfolio, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
+
+test('asset type performance includes net fees, sales, and current remaining value', () => {
+  const assets = [
+    { id: 'stock', name: 'Stock', cls: 'stocks', isActive: true },
+    { id: 'sold', name: 'Sold asset', cls: 'etf', isActive: false },
+  ];
+  const txs = [
+    { id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 100, fees: 2, date: '2025-01-01' },
+    { id: 'stock-sell', assetId: 'stock', kind: 'sell', amount: 30, fees: 1, date: '2025-06-01' },
+    { id: 'etf-buy', assetId: 'sold', kind: 'buy', amount: 50, fees: 2, date: '2025-01-01' },
+    { id: 'etf-sell', assetId: 'sold', kind: 'sell', amount: 65, fees: 1, date: '2025-12-01' },
+  ];
+  const performance = assetTypePerformance(
+    assets,
+    txs,
+    { stocks: 90, ETF: 500 },
+    new Date('2026-01-01T12:00:00'),
+  );
+  const stocks = performance.find((item) => item.type === 'stocks');
+  const etf = performance.find((item) => item.type === 'etf');
+
+  assert.deepEqual(
+    { invested: stocks.invested, sold: stocks.sold, currentValue: stocks.currentValue, profit: stocks.profit },
+    { invested: 102, sold: 29, currentValue: 90, profit: 17 },
+  );
+  assert.equal(stocks.totalReturn, 17 / 102);
+  assert.equal(etf.invested, 52);
+  assert.equal(etf.sold, 64);
+  assert.equal(etf.currentValue, 0);
+  assert.equal(etf.profit, 12);
+  assert.equal(etf.totalReturn, 12 / 52);
+  assert.ok(Number.isFinite(etf.annualizedReturn));
+});
+
+test('XIRR computes dated annualized returns and reports unsolvable flows as unavailable', () => {
+  assert.ok(Math.abs(xirr([
+    { date: '2025-01-01', amount: -100 },
+    { date: '2026-01-01', amount: 110 },
+  ]) - 0.1) < 1e-8);
+  assert.equal(xirr([
+    { date: '2025-01-01', amount: -100 },
+    { date: '2025-01-01', amount: 110 },
+  ]), null);
+});
 
 test('wallet value asset types reflect positive historical positions by transaction date', () => {
   const assets = [

@@ -81,6 +81,116 @@ export function assetTypesHeldAt(assets, txs, date) {
     .map((asset) => asset.cls))];
 }
 
+export function xirr(cashFlows) {
+  const flows = cashFlows
+    .filter((flow) => Number.isFinite(flow.amount) && flow.amount !== 0 && typeof flow.date === 'string')
+    .map((flow) => ({ amount: flow.amount, time: tsOf(flow.date) }))
+    .filter((flow) => Number.isFinite(flow.time));
+  if (!flows.some((flow) => flow.amount < 0) || !flows.some((flow) => flow.amount > 0)) return null;
+
+  const start = Math.min(...flows.map((flow) => flow.time));
+  const end = Math.max(...flows.map((flow) => flow.time));
+  if (end <= start) return null;
+  const terms = flows.map((flow) => ({
+    amount: flow.amount,
+    years: (flow.time - start) / (365 * 864e5),
+  }));
+  const npvSign = (logRate) => {
+    const logs = terms.map((flow) => Math.log(Math.abs(flow.amount)) - logRate * flow.years);
+    const maxLog = Math.max(...logs);
+    return terms.reduce((sum, flow, index) =>
+      sum + Math.sign(flow.amount) * Math.exp(logs[index] - maxLog), 0);
+  };
+
+  const roots = [];
+  const addRoot = (logRate) => {
+    if (!roots.some((root) => Math.abs(root - logRate) < 1e-7)) roots.push(logRate);
+  };
+  const minLogRate = -20;
+  const maxLogRate = 20;
+  const intervals = 800;
+  let left = minLogRate;
+  let leftValue = npvSign(left);
+
+  for (let index = 1; index <= intervals; index += 1) {
+    const right = minLogRate + ((maxLogRate - minLogRate) * index) / intervals;
+    const rightValue = npvSign(right);
+    if (leftValue === 0) addRoot(left);
+    if (rightValue === 0) addRoot(right);
+    if ((leftValue < 0 && rightValue > 0) || (leftValue > 0 && rightValue < 0)) {
+      let low = left;
+      let high = right;
+      let lowValue = leftValue;
+      for (let iteration = 0; iteration < 100; iteration += 1) {
+        const middle = (low + high) / 2;
+        const middleValue = npvSign(middle);
+        if (Math.abs(middleValue) < 1e-13 || high - low < 1e-12) {
+          low = middle;
+          high = middle;
+          break;
+        }
+        if ((lowValue < 0 && middleValue > 0) || (lowValue > 0 && middleValue < 0)) {
+          high = middle;
+        } else {
+          low = middle;
+          lowValue = middleValue;
+        }
+      }
+      addRoot((low + high) / 2);
+    }
+    left = right;
+    leftValue = rightValue;
+  }
+
+  if (roots.length !== 1) return null;
+  const rate = Math.expm1(roots[0]);
+  return Number.isFinite(rate) ? rate : null;
+}
+
+export function assetTypePerformance(assets, txs, values, at = new Date()) {
+  const throughDate = isoDay(at);
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+  const byType = new Map();
+  for (const tx of txs) {
+    const asset = assetById.get(tx.assetId);
+    if (!asset?.cls || tx.date > throughDate) continue;
+    if (!byType.has(asset.cls)) byType.set(asset.cls, []);
+    byType.get(asset.cls).push(tx);
+  }
+
+  return [...byType].map(([type, transactions]) => {
+    const invested = transactions.reduce((sum, tx) =>
+      sum + (tx.kind === 'buy' ? tx.amount + tx.fees : 0), 0);
+    const sold = transactions.reduce((sum, tx) =>
+      sum + (tx.kind === 'sell' ? tx.amount - tx.fees : 0), 0);
+    const hasActiveAssets = assets.some((asset) => asset.cls === type && asset.isActive !== false);
+    const hasCurrentValue = !hasActiveAssets ||
+      (Object.prototype.hasOwnProperty.call(values, type) && Number.isFinite(Number(values[type])));
+    const currentValue = hasActiveAssets
+      ? (hasCurrentValue ? Number(values[type]) : null)
+      : 0;
+    const profit = currentValue === null ? null : currentValue + sold - invested;
+    const totalReturn = profit !== null && invested > 0 ? profit / invested : null;
+    const flows = transactions.map((tx) => ({
+      date: tx.date,
+      amount: tx.kind === 'buy' ? -(tx.amount + tx.fees) : tx.amount - tx.fees,
+    }));
+    if (currentValue === null) {
+      return { type, invested, sold, currentValue, profit, totalReturn, annualizedReturn: null };
+    }
+    if (currentValue > 0) flows.push({ date: throughDate, amount: currentValue });
+    return {
+      type,
+      invested,
+      sold,
+      currentValue,
+      profit,
+      totalReturn,
+      annualizedReturn: xirr(flows),
+    };
+  });
+}
+
 export class Portfolio {
   constructor(assets, txs, valuations = [], cashTxs = []) {
     this.assets = assets;

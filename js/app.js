@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
@@ -190,19 +190,19 @@ function renderOverview(p) {
   return `
   ${backupBanner()}
   <div class="overview-kpis">
-    ${metricCard('Total Invested', F.money(s.invested), 'Net deposits minus withdrawals', '↓', '#16834A')}
+    ${metricCard('Total Invested', F.money(s.invested), '', '↓', '#2062a9')}
     ${metricCard('Total Return', F.signed(s.totalGain), F.pctSigned(s.ret), '↗', '#57B875', gainClass(s.totalGain))}
-    ${metricCard('Cumulative Fees', F.money(cumulativeFees), 'Transaction fees paid', '€', '#E5AE24')}
+    ${metricCard('Total Fees', F.money(cumulativeFees), '', '€', '#E5AE24')}
   </div>
 
   <section class="hero">
     <div class="portfolio-heading">
       <div>
-        <div class="muted" id="hero-label">Total portfolio</div>
+        <div class="muted" id="hero-label">Wallet Value</div>
         <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
       </div>
       <div class="portfolio-chips">
-        <div class="chip ${gainClass(s.totalGain)}">Return ${F.signed(s.totalGain)} · ${F.pctSigned(s.ret)}</div>
+        <div class="chip ${gainClass(s.totalGain)}">Return ${F.signed(s.totalGain)}   (${F.pctSigned(s.ret)})</div>
         <div class="chip ${gainClass(p.cashBalance())}">Cash ${F.money(p.cashBalance())}</div>
       </div>
     </div>
@@ -210,7 +210,7 @@ function renderOverview(p) {
     ${valuationFreshnessNote(p)}
     <div id="hero-chart" class="chart"></div>
     <div class="legend small muted"><span><i style="background:#18864B"></i>Wallet value</span><span><i class="dash"></i>Net contributions</span></div>
-    ${rangePicker(ui.heroRange, 'hr', ['1M', '3M', '6M', 'YTD', 'All'])}
+    ${rangePicker(ui.heroRange, 'hr', ['1M', '3M', '6M', '1Y', 'YTD', 'All'])}
   </section>
 
   <div class="overview-grid">
@@ -304,6 +304,7 @@ function renderAnalytics(p) {
   }
   const summary = p.summary();
   const holdings = p.holdings();
+  const typePerformance = assetTypePerformance(p.assets, p.txs, p.valuesAt());
   const cashFlowItems = monthlyCashFlowItems(p.cashTxs);
   const lo = Math.min(0, ...holdings.map((h) => h.s.ret));
   const hi = Math.max(0, ...holdings.map((h) => h.s.ret));
@@ -323,6 +324,25 @@ function renderAnalytics(p) {
     })
     .join('');
   const topTypes = topPerformingTypes(p);
+  const returnChart = (metric) => {
+    if (!typePerformance.length) return '<p class="muted small">No buy or sell transactions yet.</p>';
+    const maxReturn = Math.max(0, ...typePerformance.map((item) =>
+      item[metric] === null ? 0 : Math.abs(item[metric]))) || 1;
+    return typePerformance.map((performance) => {
+      const typeTitle = classInfo(performance.type).title;
+      const result = performance[metric];
+      const valueLabel = result === null ? 'N/A' : F.pctSigned(result);
+      const tooltip = `${typeTitle} | Return: ${valueLabel} | Total invested: ${F.money(performance.invested)} | Total sold: ${F.money(performance.sold)} | Current value: ${performance.currentValue === null ? 'N/A' : F.money(performance.currentValue)}`;
+      const width = result === null ? 0 : (Math.abs(result) / maxReturn) * 50;
+      const left = result >= 0 ? 50 : 50 - width;
+      return `<div class="perf" title="${esc(tooltip)}" tabindex="0" role="img" aria-label="${esc(tooltip)}">
+        <div class="small perf-name">${esc(typeTitle)}</div>
+        <div class="perf-track"><i class="zero" style="left:50%"></i>
+          ${result === null ? '' : `<b class="${result >= 0 ? 'bg-pos' : 'bg-neg'}" style="left:${left}%;width:${Math.max(width, 0.8)}%"></b>`}</div>
+        <div class="small num bold ${result === null ? '' : gainClass(result)} perf-val">${valueLabel}</div>
+      </div>`;
+    }).join('')
+  };
 
   return `
   <section class="card analytics-summary">
@@ -337,6 +357,18 @@ function renderAnalytics(p) {
     <section class="card">
       <h3>Return by asset type</h3>
       ${perf || '<p class="muted small">No asset types yet.</p>'}
+    </section>
+
+    <section class="card">
+      <h3>Total Return by Asset Type (%)</h3>
+      <p class="muted small">Includes realized sales and the current value of active holdings. Hover or focus a row for details.</p>
+      ${returnChart('totalReturn')}
+    </section>
+
+    <section class="card">
+      <h3>Annualized Return by Asset Type (%)</h3>
+      <p class="muted small">XIRR using dated purchases, sales, fees, and current holdings.</p>
+      ${returnChart('annualizedReturn')}
     </section>
 
     <section class="card">

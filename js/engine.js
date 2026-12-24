@@ -228,7 +228,7 @@ export function assetTypeBreakdown(assets, txs, values, at = new Date()) {
     if (profit === null) totalRoiKnown = false;
     else totalProfitForRoi += profit;
     const { buyFees, ...displayRow } = row;
-    return { ...displayRow, currentValue, roi };
+    return { ...displayRow, currentValue, roiEur: profit, roi };
   });
   const total = rows.reduce((sum, row) => ({
     bought: sum.bought + row.bought,
@@ -236,6 +236,7 @@ export function assetTypeBreakdown(assets, txs, values, at = new Date()) {
     sellFees: sum.sellFees + row.sellFees,
     currentValue: sum.currentValue + row.currentValue,
   }), { bought: 0, sold: 0, sellFees: 0, currentValue: 0 });
+  total.roiEur = totalRoiKnown ? totalProfitForRoi : null;
   total.roi = totalRoiKnown && totalInvestedForRoi > 0
     ? totalProfitForRoi / totalInvestedForRoi
     : null;

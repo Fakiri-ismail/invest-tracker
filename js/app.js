@@ -123,16 +123,6 @@ function topPerformingTypes(p) {
     .slice(0, 5);
 }
 
-function holdingRow({ asset, s }) {
-  const c = classInfo(asset.cls);
-  return `<div class="row">
-    ${icon(c.glyph, c.color)}
-    <div class="grow"><div class="t">${esc(c.title)}</div><div class="muted small">Wallet valuation</div></div>
-    <div class="right"><div class="t num">${s.hasValuation ? F.money(s.value) : 'Not valued'}</div>
-      <div class="small bold ${gainClass(s.ret)}">${s.hasValuation ? F.pctSigned(s.ret) : '—'}</div></div>
-  </div>`;
-}
-
 function txRow(t, asset) {
   const k = KINDS[t.kind];
   const cf = cashFlow(t);
@@ -170,7 +160,6 @@ function renderOverview(p) {
     </div>`;
   }
   const s = p.summary();
-  const holdings = p.holdings();
   const alloc = p.allocation();
   const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
   const breakdownFilterTypes = [...new Set(['etf', ...breakdown.rows.map((row) => row.type)])];
@@ -195,14 +184,6 @@ function renderOverview(p) {
     else if (transaction.kind === 'sell') activity.sells += 1;
     breakdownActivity.set(asset.cls, activity);
   }
-  const recent = [
-    ...p.txs.map((transaction) => ({
-      date: transaction.date,
-      html: txRow(transaction, byId.get(transaction.assetId)),
-    })),
-    ...p.cashTxs.map((transaction) => ({ date: transaction.date, html: cashRow(transaction) })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
-
   return `
   ${backupBanner()}
   <div class="overview-kpis">
@@ -243,12 +224,6 @@ function renderOverview(p) {
     </section>
 
     <section class="card">
-      <div class="head"><h3>Wallet by asset type</h3><span class="muted small">${holdings.length} types</span></div>
-      ${holdings.length ? holdings.map(holdingRow).join('') : '<p class="muted small">No investment asset types yet.</p>'}
-    </section>
-  </div>
-
-  <section class="card">
     <div class="head"><div><h3>Portfolio breakdown</h3></div></div>
     <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
       ${breakdownFilterTypes.map((type) => `<button type="button" class="pill ${ui.breakdownFilter === type ? 'on' : ''}" data-breakdown-filter="${esc(type)}" aria-pressed="${ui.breakdownFilter === type}">${esc(classInfo(type).title)}</button>`).join('')}
@@ -273,7 +248,8 @@ function renderOverview(p) {
               <div class="asset-summary-metrics">
                 <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num neg">${F.money(row.bought)}</b></div>
                 <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num pos">${F.money(row.sold)}</b></div>
-                <div><span><i aria-hidden="true">%</i>ROI</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
+                <div><span><i aria-hidden="true">€</i>ROI (€)</span><b class="num ${row.roiEur === null ? '' : gainClass(row.roiEur)}">${row.roiEur === null ? 'N/A' : F.signed(row.roiEur)}</b></div>
+                <div><span><i aria-hidden="true">%</i>ROI (%)</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
               </div>
             </summary>
             <div class="asset-summary-details">
@@ -289,11 +265,13 @@ function renderOverview(p) {
         ${[
           ['Total Bought', breakdown.total.bought],
           ['Total Sold', breakdown.total.sold],
-          ['ROI', breakdown.total.roi === null ? 'N/A' : F.pctSigned(breakdown.total.roi)],
+          ['ROI (€)', breakdown.total.roiEur === null ? 'N/A' : F.signed(breakdown.total.roiEur)],
+          ['ROI (%)', breakdown.total.roi === null ? 'N/A' : F.pctSigned(breakdown.total.roi)],
           ['Current Value', breakdown.total.currentValue],
-        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${label === 'ROI' ? value : F.money(value)}</b></div>`).join('')}
+        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${['ROI (€)', 'ROI (%)'].includes(label) ? value : F.money(value)}</b></div>`).join('')}
       </div>` : '<p class="muted small">No investment transactions yet.</p>'}
   </section>
+  </div>
 
   <section class="card">
     <div class="head">
@@ -302,11 +280,7 @@ function renderOverview(p) {
     </div>
     <div id="monthly-return-chart" class="chart"></div>
   </section>
-
-  <section class="card">
-    <div class="head"><h3>Recent activity</h3></div>
-    ${recent.map((row) => row.html).join('')}
-  </section>`;
+  `;
 }
 
 function filteredTxs(p) {

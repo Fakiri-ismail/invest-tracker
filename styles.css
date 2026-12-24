@@ -146,7 +146,7 @@ main.wide { max-width: 1120px; }
 .asset-allocation-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .asset-allocation-track { height: 7px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .asset-allocation-track i { display: block; height: 100%; border-radius: inherit; background: var(--allocation-color); transition: width 220ms ease; }
-.asset-summary-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.asset-summary-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .asset-summary-metrics > div, .asset-summary-total > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .asset-summary-metrics span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 0.6875rem; white-space: nowrap; }
 .asset-summary-metrics span i { font-style: normal; font-weight: 800; }
@@ -154,7 +154,7 @@ main.wide { max-width: 1120px; }
 .asset-summary-details { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--card) 72%, transparent); font-size: 0.75rem; }
 .asset-summary-details span { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .asset-summary-details b { color: var(--text); font-weight: 600; }
-.asset-summary-total { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--card-hi) 45%, transparent); }
+.asset-summary-total { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--card-hi) 45%, transparent); }
 .asset-summary-total-heading { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 .asset-summary-total b { font-size: 0.9rem; overflow-wrap: anywhere; }
 .metric-card { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 16px; }

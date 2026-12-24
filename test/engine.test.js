@@ -22,14 +22,15 @@ test('overview asset breakdown separates buy amounts, sale amounts, sell fees, a
   );
 
   assert.deepEqual(result.rows, [
-    { type: 'stocks', bought: 100, sold: 40, sellFees: 2, currentValue: 75, roi: 8 / 105 },
-    { type: 'etf', bought: 50, sold: 60, sellFees: 4, currentValue: 0, roi: 3 / 53 },
+    { type: 'stocks', bought: 100, sold: 40, sellFees: 2, currentValue: 75, roiEur: 8, roi: 8 / 105 },
+    { type: 'etf', bought: 50, sold: 60, sellFees: 4, currentValue: 0, roiEur: 3, roi: 3 / 53 },
   ]);
   assert.deepEqual(result.total, {
     bought: 150,
     sold: 100,
     sellFees: 6,
     currentValue: 75,
+    roiEur: 11,
     roi: 11 / 158,
   });
 });

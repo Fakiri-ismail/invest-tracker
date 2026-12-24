@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
+import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
+
+test('overview asset breakdown separates buy amounts, sale amounts, sell fees, and sold-out value', () => {
+  const assets = [
+    { id: 'stock', name: 'Stock', cls: 'stocks', isActive: true },
+    { id: 'sold-etf', name: 'Sold ETF', cls: 'etf', isActive: false },
+  ];
+  const txs = [
+    { id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 100, fees: 5, date: '2025-01-01' },
+    { id: 'stock-sell', assetId: 'stock', kind: 'sell', amount: 40, fees: 2, date: '2025-03-01' },
+    { id: 'etf-buy', assetId: 'sold-etf', kind: 'buy', amount: 50, fees: 3, date: '2025-01-01' },
+    { id: 'etf-sell', assetId: 'sold-etf', kind: 'sell', amount: 60, fees: 4, date: '2025-04-01' },
+    { id: 'future-buy', assetId: 'stock', kind: 'buy', amount: 500, fees: 1, date: '2027-01-01' },
+  ];
+  const result = assetTypeBreakdown(
+    assets,
+    txs,
+    { stocks: 75, etf: 900 },
+    new Date('2026-01-01T12:00:00'),
+  );
+
+  assert.deepEqual(result.rows, [
+    { type: 'stocks', bought: 100, sold: 40, sellFees: 2, currentValue: 75 },
+    { type: 'etf', bought: 50, sold: 60, sellFees: 4, currentValue: 0 },
+  ]);
+  assert.deepEqual(result.total, { bought: 150, sold: 100, sellFees: 6, currentValue: 75 });
+});
 
 test('asset type performance includes net fees, sales, and current remaining value', () => {
   const assets = [

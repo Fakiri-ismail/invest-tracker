@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
@@ -171,6 +171,7 @@ function renderOverview(p) {
   const s = p.summary();
   const holdings = p.holdings();
   const alloc = p.allocation();
+  const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -231,6 +232,31 @@ function renderOverview(p) {
       ${holdings.length ? holdings.map(holdingRow).join('') : '<p class="muted small">No investment asset types yet.</p>'}
     </section>
   </div>
+
+  <section class="card">
+    <div class="head"><div><h3>Portfolio breakdown by asset type</h3><div class="muted small">Historical transactions and latest wallet value</div></div></div>
+    ${breakdown.rows.length ? `<div class="asset-breakdown-wrap">
+      <table class="asset-breakdown">
+        <thead><tr><th>Asset Type</th><th>Total Bought</th><th>Total Sold</th><th>Total Sell Fees</th><th>Current Value</th></tr></thead>
+        <tbody>
+          ${breakdown.rows.map((row) => `<tr>
+            <th scope="row">${esc(classInfo(row.type).title)}</th>
+            <td class="num">${F.money(row.bought)}</td>
+            <td class="num">${F.money(row.sold)}</td>
+            <td class="num">${F.money(row.sellFees)}</td>
+            <td class="num">${F.money(row.currentValue)}</td>
+          </tr>`).join('')}
+          <tr class="asset-breakdown-total">
+            <th scope="row">Total</th>
+            <td class="num">${F.money(breakdown.total.bought)}</td>
+            <td class="num">${F.money(breakdown.total.sold)}</td>
+            <td class="num">${F.money(breakdown.total.sellFees)}</td>
+            <td class="num">${F.money(breakdown.total.currentValue)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>` : '<p class="muted small">No investment transactions yet.</p>'}
+  </section>
 
   <section class="card">
     <div class="head">

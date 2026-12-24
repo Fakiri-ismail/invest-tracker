@@ -191,6 +191,39 @@ export function assetTypePerformance(assets, txs, values, at = new Date()) {
   });
 }
 
+export function assetTypeBreakdown(assets, txs, values, at = new Date()) {
+  const throughDate = isoDay(at);
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+  const byType = new Map();
+  for (const tx of txs) {
+    const asset = assetById.get(tx.assetId);
+    if (!asset?.cls || tx.date > throughDate) continue;
+    if (!byType.has(asset.cls)) {
+      byType.set(asset.cls, { type: asset.cls, bought: 0, sold: 0, sellFees: 0 });
+    }
+    const totals = byType.get(asset.cls);
+    if (tx.kind === 'buy') totals.bought += tx.amount;
+    else if (tx.kind === 'sell') {
+      totals.sold += tx.amount;
+      totals.sellFees += tx.fees || 0;
+    }
+  }
+
+  const rows = [...byType.values()].map((row) => ({
+    ...row,
+    currentValue: assets.some((asset) => asset.cls === row.type && asset.isActive !== false)
+      ? Number(values[row.type]) || 0
+      : 0,
+  }));
+  const total = rows.reduce((sum, row) => ({
+    bought: sum.bought + row.bought,
+    sold: sum.sold + row.sold,
+    sellFees: sum.sellFees + row.sellFees,
+    currentValue: sum.currentValue + row.currentValue,
+  }), { bought: 0, sold: 0, sellFees: 0, currentValue: 0 });
+  return { rows, total };
+}
+
 export class Portfolio {
   constructor(assets, txs, valuations = [], cashTxs = []) {
     this.assets = assets;

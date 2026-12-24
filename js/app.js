@@ -912,6 +912,7 @@ function openCashSheet(existingTransaction = null) {
       <label class="lbl" for="cash-date">Date</label>
       <input id="cash-date" class="field" type="date" max="${isoDay()}" value="${existingTransaction?.date ?? isoDay()}" />
       <p class="muted small" id="cash-balance-hint">Current cash balance: ${F.money(new Portfolio(data.assets, data.txs, data.valuations, data.cashTxs).cashBalance())}. Buys reduce cash and sells add net proceeds. If cash is negative, record the missing deposit using its original date.</p>
+      ${existingTransaction ? '<button type="button" class="btn danger wide" id="delete-cash">Delete operation</button>' : ''}
       <div class="sheet-actions">
         <button type="button" class="btn danger" data-close>Cancel</button>
         <button type="submit" class="btn primary" id="save-cash" disabled>Save</button>
@@ -928,6 +929,25 @@ function openCashSheet(existingTransaction = null) {
     document.body.classList.remove('modal');
     document.removeEventListener('keydown', onEscape);
   };
+  form.querySelector('#delete-cash')?.addEventListener('click', () => {
+    const operation = kind === 'deposit' ? 'deposit' : 'withdrawal';
+    if (!confirm(`Delete this cash ${operation}?`)) return;
+    const currentData = store.get();
+    const index = currentData.cashTxs.findIndex((transaction) => transaction.id === existingTransaction.id);
+    if (index < 0) {
+      alert('This cash operation is no longer available. Refresh history and try again.');
+      return;
+    }
+    const nextCashTxs = currentData.cashTxs.filter((transaction) => transaction.id !== existingTransaction.id);
+    if (!cashLedgerValid(nextCashTxs, currentData.txs)) {
+      alert('Deleting this operation would make the cash balance negative. Add or correct a cash deposit first.');
+      return;
+    }
+    currentData.cashTxs = nextCashTxs;
+    store.save();
+    close();
+    render();
+  });
   const sync = () => {
     const raw = amount.value.trim();
     const value = parseNum(raw);

@@ -1,6 +1,6 @@
 import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
-import { lineChart, donut, bars, groupedBars } from './charts.js';
+import { lineChart, donut, bars, monthlyBars } from './charts.js';
 import * as store from './store.js';
 import * as neon from './neon.js';
 
@@ -96,7 +96,12 @@ function monthlyCashFlowItems(cashTxs, months = 12) {
   for (let index = months - 1; index >= 0; index -= 1) {
     const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
     const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-    buckets.set(key, { label: F.monthNarrow(month), deposits: 0, withdrawals: 0 });
+    buckets.set(key, {
+      label: F.monthNarrow(month),
+      monthLabel: F.month(month),
+      deposits: 0,
+      withdrawals: 0,
+    });
   }
   for (const transaction of cashTxs) {
     const bucket = buckets.get(transaction.date.slice(0, 7));
@@ -405,7 +410,6 @@ function renderAnalytics(p) {
 
     <section class="card">
       <div class="head"><div><h3>Monthly Cash Flow</h3><div class="muted small">Cash deposits and withdrawals</div></div><span class="muted small">12 months</span></div>
-      <div class="legend small muted"><span><i class="cash-in"></i>Deposits</span><span><i class="cash-out"></i>Withdrawals</span></div>
       <div id="cash-flow-chart" class="chart"></div>
     </section>
 
@@ -570,14 +574,32 @@ function drawCharts(p) {
   }
   const flow = $('#flow-chart');
   if (flow) {
-    bars(flow, p.monthlyFlows().map((m) => ({ label: F.monthNarrow(m.month), v: m.net })), {
+    monthlyBars(flow, p.monthlyFlows().map((month) => ({
+      label: F.monthNarrow(month.month),
+      monthLabel: F.month(month.month),
+      series: [{ key: 'net', label: 'Net buys / sells', value: month.net }],
+    })), {
       fmtY: F.compact,
+      fmtValue: F.money,
       ariaLabel: 'Monthly investment cash flows from buys and sells',
     });
   }
   const cashFlow = $('#cash-flow-chart');
   if (cashFlow) {
-    groupedBars(cashFlow, monthlyCashFlowItems(p.cashTxs), { fmtY: F.compact });
+    monthlyBars(cashFlow, monthlyCashFlowItems(p.cashTxs).map((month) => ({
+      label: month.label,
+      monthLabel: month.monthLabel,
+      series: [
+        { key: 'deposits', label: 'Deposits', value: month.deposits },
+        { key: 'withdrawals', label: 'Withdrawals', value: month.withdrawals, color: 'negative' },
+      ],
+    })), {
+      fmtY: F.compact,
+      fmtValue: F.money,
+      ariaLabel: 'Monthly cash deposits and withdrawals',
+      emptyText: 'No cash activity in this period',
+      emptyWhenZero: true,
+    });
   }
 }
 

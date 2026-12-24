@@ -112,6 +112,18 @@ main.wide { max-width: 1120px; }
 .chart { margin-top: 12px; min-height: 40px; }
 .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; overflow: visible; }
 .chart-empty { padding: 36px 0; text-align: center; color: var(--muted); font-size: 0.875rem; }
+.monthly-chart-empty { display: grid; place-items: center; height: 160px; padding: 0 8px; }
+.monthly-bar { pointer-events: none; transition: filter 180ms ease, opacity 180ms ease; }
+.monthly-bar-hit { fill: transparent; cursor: pointer; }
+.monthly-bar-hit:hover, .monthly-bar-hit:focus-visible { fill: rgba(255, 255, 255, 0.04); outline: none; }
+.monthly-bar-hit:focus-visible { stroke: var(--mint); stroke-width: 1; }
+.monthly-bar.selected { filter: brightness(1.18); stroke: var(--mint); stroke-width: 2; }
+.chart-selection { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--card-hi) 55%, transparent); }
+.chart-selection-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chart-selection-copy strong { font-size: 0.875rem; }
+.chart-selection-copy span { color: var(--muted); font-size: 0.8125rem; }
+.chart-selection-dismiss { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; color: var(--muted); font-size: 1.25rem; }
+.chart-selection-dismiss:hover, .chart-selection-dismiss:focus-visible { background: rgba(255, 255, 255, 0.08); outline: 2px solid var(--mint); }
 .line-value { fill: none; stroke: var(--mint); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .line-invested { fill: none; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .grid { stroke: rgba(255, 255, 255, 0.08); }
@@ -167,10 +179,6 @@ main.wide { max-width: 1120px; }
 .analytics-summary { padding: 20px; }
 .analytics-summary .bigpct { margin: 6px 0 0; }
 .analytics-note { margin: -4px 0 8px; }
-.legend i.cash-in, .legend i.cash-out { width: 9px; height: 9px; border-radius: 2px; vertical-align: middle; }
-.legend i.cash-in { background: #16834A; }
-.legend i.cash-out { background: #C94F57; }
-
 .ico { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; }
 .activity-icon > span { width: 22px; height: 22px; background: var(--c); -webkit-mask: var(--activity-icon) center / contain no-repeat; mask: var(--activity-icon) center / contain no-repeat; }
 

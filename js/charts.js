@@ -165,45 +165,142 @@ export function bars(el, items, { height = 160, fmtY = String, ariaLabel = 'Mont
     ${out}</svg>`;
 }
 
-/** Grouped monthly deposits and withdrawals: items [{label, deposits, withdrawals}] */
-export function groupedBars(el, items, { height = 160, fmtY = String } = {}) {
+const monthlySelections = new Map();
+
+const escapeSvg = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+}[char]));
+
+function attachMonthlySelection(el, svg, items, fmtValue) {
+  const chartId = el.id;
+  const selectBar = (index, seriesKey) => {
+    const item = items[index];
+    const series = item?.series.find((entry) => entry.key === seriesKey);
+    if (!series) return;
+    monthlySelections.set(chartId, { index, seriesKey });
+    svg.querySelectorAll('.monthly-bar').forEach((bar) => {
+      const selected = Number(bar.dataset.monthIndex) === index && bar.dataset.seriesKey === seriesKey;
+      bar.classList.toggle('selected', selected);
+    });
+    svg.querySelectorAll('.monthly-bar-hit').forEach((bar) => {
+      const selected = Number(bar.dataset.monthIndex) === index && bar.dataset.seriesKey === seriesKey;
+      bar.setAttribute('aria-pressed', String(selected));
+    });
+
+    let detail = el.querySelector(':scope > .chart-selection');
+    if (!detail) {
+      detail = document.createElement('div');
+      detail.className = 'chart-selection';
+      detail.setAttribute('role', 'status');
+      detail.setAttribute('aria-live', 'polite');
+      el.append(detail);
+    }
+    detail.replaceChildren();
+    const copy = document.createElement('div');
+    copy.className = 'chart-selection-copy';
+    const month = document.createElement('strong');
+    month.textContent = item.monthLabel;
+    const value = document.createElement('span');
+    value.textContent = `${series.label}: ${fmtValue(series.value)}`;
+    copy.append(month, value);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'chart-selection-dismiss';
+    dismiss.setAttribute('aria-label', 'Dismiss selected monthly value');
+    dismiss.textContent = '×';
+    dismiss.addEventListener('click', () => {
+      monthlySelections.delete(chartId);
+      svg.querySelectorAll('.monthly-bar').forEach((bar) => {
+        bar.classList.remove('selected');
+      });
+      svg.querySelectorAll('.monthly-bar-hit').forEach((bar) => {
+        bar.setAttribute('aria-pressed', 'false');
+      });
+      detail.remove();
+    });
+    detail.append(copy, dismiss);
+  };
+
+  svg.addEventListener('click', (event) => {
+    const bar = event.target.closest?.('.monthly-bar-hit');
+    if (bar) selectBar(Number(bar.dataset.monthIndex), bar.dataset.seriesKey);
+  });
+  svg.addEventListener('keydown', (event) => {
+    const bar = event.target.closest?.('.monthly-bar-hit');
+    if (bar && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      selectBar(Number(bar.dataset.monthIndex), bar.dataset.seriesKey);
+    }
+  });
+  const saved = monthlySelections.get(chartId);
+  if (saved) selectBar(saved.index, saved.seriesKey);
+}
+
+/** Consistent interactive monthly histogram: items [{label, monthLabel, series: [{key, label, value, color?}]}] */
+export function monthlyBars(el, items, {
+  height = 160,
+  fmtY = String,
+  fmtValue = String,
+  ariaLabel = 'Monthly values',
+  emptyText = 'No data for this period',
+  emptyWhenZero = false,
+} = {}) {
   if (!items.length) {
-    el.innerHTML = '<div class="chart-empty">No cash activity in this period</div>';
+    monthlySelections.delete(el.id);
+    el.innerHTML = `<div class="chart-empty monthly-chart-empty">${escapeSvg(emptyText)}</div>`;
     return;
   }
   const W = Math.max(el.clientWidth || 340, 200);
   const H = height, padL = 4, padR = 50, padT = 8, padB = 20;
-  const max = Math.max(0, ...items.flatMap((item) => [item.deposits, item.withdrawals]));
-  if (max === 0) {
-    el.innerHTML = '<div class="chart-empty">No cash activity in this period</div>';
+  const values = items.flatMap((item) => item.series.map((series) => series.value));
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  if (emptyWhenZero && max === 0 && min === 0) {
+    monthlySelections.delete(el.id);
+    el.innerHTML = `<div class="chart-empty monthly-chart-empty">${escapeSvg(emptyText)}</div>`;
     return;
   }
-  const Y = (value) => padT + (1 - value / max) * (H - padT - padB);
+  const span = max - min || 1;
+  const Y = (value) => padT + (1 - (value - min) / span) * (H - padT - padB);
+  const zero = Y(0);
   const groupWidth = (W - padL - padR) / items.length;
-  const barWidth = groupWidth * 0.3;
-  const grad = nid('cash');
+  const grad = nid('monthly');
   let out = '';
   for (let tick = 0; tick < 3; tick += 1) {
-    const value = (max * (tick + 1)) / 3;
+    const value = min + (span * (tick + 0.5)) / 3;
     const y = Y(value);
     out += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" class="grid"/>
-      <text x="${W - padR + 6}" y="${y + 3.5}" class="axis">${fmtY(value)}</text>`;
+      <text x="${W - padR + 6}" y="${y + 3.5}" class="axis">${escapeSvg(fmtY(value))}</text>`;
   }
   items.forEach((item, index) => {
     const center = padL + index * groupWidth + groupWidth / 2;
-    [
-      { value: item.deposits, x: center - barWidth - 1, fill: `url(#${grad})` },
-      { value: item.withdrawals, x: center + 1, fill: '#C94F57' },
-    ].forEach(({ value, x, fill }) => {
-      if (value <= 0) return;
-      const y = Y(value);
-      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.max(H - padB - y, 1).toFixed(1)}" rx="3" fill="${fill}"/>`;
+    const barWidth = groupWidth * (item.series.length === 1 ? 0.64 : 0.3);
+    const gap = item.series.length > 1 ? 2 : 0;
+    const fullWidth = item.series.length * barWidth + (item.series.length - 1) * gap;
+    const startX = center - fullWidth / 2;
+    item.series.forEach((series, seriesIndex) => {
+      const x = startX + seriesIndex * (barWidth + gap);
+      const y = Y(Math.max(series.value, 0));
+      const barHeight = Math.max(Math.abs(Y(series.value) - zero), 1);
+      const fill = series.color === 'negative' || (!series.color && series.value < 0)
+        ? '#C94F57'
+        : `url(#${grad})`;
+      const accessibleLabel = `${item.monthLabel}, ${series.label}: ${fmtValue(series.value)}`;
+      const targetWidth = groupWidth / item.series.length;
+      const targetX = padL + index * groupWidth + seriesIndex * targetWidth;
+      out += `<rect class="monthly-bar" data-month-index="${index}" data-series-key="${escapeSvg(series.key)}"
+        x="${x.toFixed(1)}" y="${(series.value === 0 ? y - 0.5 : y).toFixed(1)}" width="${barWidth.toFixed(1)}"
+        height="${barHeight.toFixed(1)}" rx="3" fill="${fill}" aria-hidden="true"/>
+        <rect class="monthly-bar-hit" data-month-index="${index}" data-series-key="${escapeSvg(series.key)}"
+        x="${targetX.toFixed(1)}" y="${padT}" width="${targetWidth.toFixed(1)}" height="${H - padT - padB}"
+        fill="transparent" tabindex="0" role="button" aria-pressed="false" aria-label="${escapeSvg(accessibleLabel)}"/>`;
     });
     if (index % 2 === (items.length % 2 === 0 ? 1 : 0)) {
-      out += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${item.label}</text>`;
+      out += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${escapeSvg(item.label)}</text>`;
     }
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Monthly cash deposits and withdrawals">
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="group" aria-label="${escapeSvg(ariaLabel)}">
     <defs><linearGradient id="${grad}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16834A"/><stop offset="1" stop-color="#57B875"/></linearGradient></defs>
     ${out}</svg>`;
+  attachMonthlySelection(el, el.querySelector('svg'), items, fmtValue);
 }

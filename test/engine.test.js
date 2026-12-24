@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, cashLedgerValid } from '../js/engine.js';
+import { Portfolio, assetTypesHeldAt, cashLedgerValid } from '../js/engine.js';
+
+test('wallet value asset types reflect positive historical positions by transaction date', () => {
+  const assets = [
+    { id: 'stock', name: 'Stock', cls: 'stocks' },
+    { id: 'etf', name: 'ETF', cls: 'etf' },
+    { id: 'crypto', name: 'Crypto', cls: 'crypto' },
+  ];
+  const txs = [
+    { id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 100, date: '2025-05-01' },
+    { id: 'stock-sell', assetId: 'stock', kind: 'sell', amount: 100, date: '2025-06-01' },
+    { id: 'etf-buy', assetId: 'etf', kind: 'buy', amount: 50, date: '2025-06-05' },
+    { id: 'stock-rebuy', assetId: 'stock', kind: 'buy', amount: 20, date: '2025-06-08' },
+    { id: 'crypto-buy', assetId: 'crypto', kind: 'buy', amount: 30, date: '2025-06-11' },
+  ];
+
+  assert.deepEqual(assetTypesHeldAt(assets, txs, '2025-05-31'), ['stocks']);
+  assert.deepEqual(assetTypesHeldAt(assets, txs, '2025-06-07'), ['etf']);
+  assert.deepEqual(assetTypesHeldAt(assets, txs, '2025-06-10'), ['stocks', 'etf']);
+  assert.deepEqual(assetTypesHeldAt(assets, txs, '2025-06-11'), ['stocks', 'etf', 'crypto']);
+  assert.deepEqual(assetTypesHeldAt(assets, txs, ''), []);
+});
 
 test('historical purchases include earlier purchases and deposits, excluding later movements', () => {
   const deposits = [

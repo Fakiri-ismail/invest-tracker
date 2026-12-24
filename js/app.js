@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
@@ -838,7 +838,6 @@ function openSheet(tx = null) {
 
 function openValuationSheet() {
   const data = store.get();
-  const types = assetTypes(data.assets);
   sheetRoot.innerHTML = `
   <div class="scrim" data-close></div>
   <form class="sheet" id="valuation-form" novalidate role="dialog" aria-modal="true" aria-label="Update Wallet Valuation">
@@ -846,12 +845,10 @@ function openValuationSheet() {
       <b>Update Wallet Valuation</b>
     </div>
     <div class="sheet-body">
-      <p class="muted small">Enter the current EUR value for each asset type in your wallet.</p>
+      <p class="muted small">Enter the EUR value for each asset type held on the selected date.</p>
       <label class="lbl" for="valuation-date">Date</label>
       <input id="valuation-date" class="field" type="date" max="${isoDay()}" value="${isoDay()}" />
-      ${types.length ? types.map((type) => `<label class="lbl">${esc(classInfo(type).title)} Value (€)
-        <input class="field valuation-value" data-value-type="${esc(type)}" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>`).join('')
-        : '<p class="muted small" style="margin-top:12px">Add a transaction first to create an asset type for your wallet.</p>'}
+      <div id="valuation-fields"></div>
       <div class="sheet-actions">
         <button type="button" class="btn danger" data-close>Cancel</button>
         <button type="submit" class="btn primary" id="save-valuation" disabled>Save</button>
@@ -861,6 +858,9 @@ function openValuationSheet() {
 
   const form = $('#valuation-form');
   const save = $('#save-valuation');
+  const date = $('#valuation-date', form);
+  const fieldsRoot = $('#valuation-fields', form);
+  const valuesByType = new Map();
   const close = () => {
     sheetRoot.innerHTML = '';
     document.body.classList.remove('modal');
@@ -868,10 +868,28 @@ function openValuationSheet() {
   };
   const sync = () => {
     const fields = [...form.querySelectorAll('.valuation-value')];
-    save.disabled = !types.length || !$('#valuation-date', form).value ||
+    save.disabled = !fields.length || !date.value ||
       fields.some((field) => !validNum(field.value));
   };
-  form.addEventListener('input', sync);
+  const renderFields = () => {
+    const heldTypes = new Set(assetTypesHeldAt(data.assets, data.txs, date.value));
+    const types = assetTypes(data.assets).filter((type) => heldTypes.has(type));
+    fieldsRoot.innerHTML = types.length
+      ? types.map((type) => `<label class="lbl">${esc(classInfo(type).title)} Value (€)
+        <input class="field valuation-value" data-value-type="${esc(type)}" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>`).join('')
+      : '<p class="muted small" style="margin-top:12px">No assets were held on this date based on transaction history.</p>';
+    for (const field of fieldsRoot.querySelectorAll('.valuation-value')) {
+      field.value = valuesByType.get(field.dataset.valueType) ?? '';
+    }
+    sync();
+  };
+  form.addEventListener('input', (event) => {
+    const field = event.target.closest('.valuation-value');
+    if (field) valuesByType.set(field.dataset.valueType, field.value);
+    sync();
+  });
+  date.addEventListener('input', renderFields);
+  date.addEventListener('change', renderFields);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (save.disabled) return;
@@ -879,7 +897,7 @@ function openValuationSheet() {
       .map((field) => [field.dataset.valueType, parseNum(field.value)]));
     data.valuations.push({
       id: store.uid(),
-      date: $('#valuation-date', form).value,
+      date: date.value,
       values,
     });
     store.save();
@@ -890,7 +908,7 @@ function openValuationSheet() {
   const onEscape = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onEscape);
   document.body.classList.add('modal');
-  sync();
+  renderFields();
 }
 
 function openCashSheet(existingTransaction = null) {

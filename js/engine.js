@@ -67,6 +67,20 @@ export function cashLedgerValid(cashTxs, txs, throughDate) {
   return true;
 }
 
+export function assetTypesHeldAt(assets, txs, date) {
+  if (!date) return [];
+  const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+  const positions = new Map();
+  for (const transaction of txs) {
+    if (transaction.date > date || !assetById.has(transaction.assetId)) continue;
+    const change = transaction.kind === 'buy' ? transaction.amount : -transaction.amount;
+    positions.set(transaction.assetId, (positions.get(transaction.assetId) || 0) + change);
+  }
+  return [...new Set(assets
+    .filter((asset) => asset.cls && positions.get(asset.id) > 0)
+    .map((asset) => asset.cls))];
+}
+
 export class Portfolio {
   constructor(assets, txs, valuations = [], cashTxs = []) {
     this.assets = assets;

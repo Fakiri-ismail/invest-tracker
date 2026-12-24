@@ -14,7 +14,7 @@ const ui = {
   anaRange: '1Y',
   filter: 'all',
   search: '',
-  breakdownFilter: 'all',
+  breakdownFilter: 'etf',
 };
 
 let F = makeFormatters(store.get().settings.currency);
@@ -173,13 +173,11 @@ function renderOverview(p) {
   const holdings = p.holdings();
   const alloc = p.allocation();
   const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
-  const breakdownTypes = new Set(breakdown.rows.map((row) => row.type));
-  if (ui.breakdownFilter !== 'all' && !breakdownTypes.has(ui.breakdownFilter)) {
-    ui.breakdownFilter = 'all';
+  const breakdownFilterTypes = [...new Set(['etf', ...breakdown.rows.map((row) => row.type)])];
+  if (!breakdownFilterTypes.includes(ui.breakdownFilter)) {
+    ui.breakdownFilter = 'etf';
   }
-  const visibleBreakdownRows = ui.breakdownFilter === 'all'
-    ? breakdown.rows
-    : breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
+  const visibleBreakdownRows = breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -252,11 +250,10 @@ function renderOverview(p) {
 
   <section class="card">
     <div class="head"><div><h3>Portfolio breakdown by asset type</h3><div class="muted small">Historical transactions and latest wallet value · Click a card for details</div></div></div>
+    <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
+      ${breakdownFilterTypes.map((type) => `<button type="button" class="pill ${ui.breakdownFilter === type ? 'on' : ''}" data-breakdown-filter="${esc(type)}" aria-pressed="${ui.breakdownFilter === type}">${esc(classInfo(type).title)}</button>`).join('')}
+    </div>
     ${breakdown.rows.length ? `
-      <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
-        <button type="button" class="pill ${ui.breakdownFilter === 'all' ? 'on' : ''}" data-breakdown-filter="all" aria-pressed="${ui.breakdownFilter === 'all'}">All types</button>
-        ${breakdown.rows.map((row) => `<button type="button" class="pill ${ui.breakdownFilter === row.type ? 'on' : ''}" data-breakdown-filter="${esc(row.type)}" aria-pressed="${ui.breakdownFilter === row.type}">${esc(classInfo(row.type).title)}</button>`).join('')}
-      </div>
       <div class="asset-summary-grid">
         ${visibleBreakdownRows.map((row) => {
           const info = classInfo(row.type);
@@ -286,6 +283,7 @@ function renderOverview(p) {
           </details>`;
         }).join('')}
       </div>
+      ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
       <div class="asset-summary-total">
         <div class="asset-summary-total-heading">Portfolio totals · All asset types</div>
         ${[

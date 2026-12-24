@@ -11,7 +11,6 @@ const sheetRoot = $('#sheet-root');
 const ui = {
   tab: 'overview',
   heroRange: '6M',
-  anaRange: '1Y',
   filter: 'all',
   search: '',
   breakdownFilter: 'etf',
@@ -114,15 +113,6 @@ function valuationFreshnessNote(p) {
     : '';
 }
 
-function topPerformingTypes(p) {
-  return p.holdings()
-    .filter(({ s }) => s.hasValuation)
-    .map(({ asset, s }) => ({ asset, s, gain: s.gain }))
-    .filter(({ s, gain }) => s.ret > 0 && gain > 0)
-    .sort((left, right) => right.gain - left.gain)
-    .slice(0, 5);
-}
-
 function txRow(t, asset) {
   const k = KINDS[t.kind];
   const cf = cashFlow(t);
@@ -188,7 +178,7 @@ function renderOverview(p) {
   ${backupBanner()}
   <div class="overview-kpis">
     ${metricCard('Total Invested', F.money(s.invested), '', '↓', '#2062a9')}
-    ${metricCard('Total Return', F.signed(s.totalGain), F.pctSigned(s.ret), '↗', '#57B875', gainClass(s.totalGain))}
+    ${metricCard('Total Return', F.signed(s.totalGain), '', '↗', '#57B875', gainClass(s.totalGain))}
     ${metricCard('Total Fees', F.money(cumulativeFees), '', '€', '#E5AE24')}
   </div>
 
@@ -338,28 +328,7 @@ function renderAnalytics(p) {
   if (!store.get().assets.length && !store.get().cashTxs.length) {
     return `<div class="card empty"><div class="empty-ico">▥</div><h2>No data yet</h2><p class="muted">Add transactions to unlock analytics.</p></div>`;
   }
-  const summary = p.summary();
-  const holdings = p.holdings();
   const typePerformance = assetTypePerformance(p.assets, p.txs, p.valuesAt());
-  const cashFlowItems = monthlyCashFlowItems(p.cashTxs);
-  const lo = Math.min(0, ...holdings.map((h) => h.s.ret));
-  const hi = Math.max(0, ...holdings.map((h) => h.s.ret));
-  const span = hi - lo || 1;
-  const zero = (-lo / span) * 100;
-
-  const perf = holdings
-    .map(({ asset, s: st }) => {
-      const w = (Math.abs(st.ret) / span) * 100;
-      const left = st.ret >= 0 ? zero : zero - w;
-      return `<div class="perf">
-        <div class="small perf-name">${esc(classInfo(asset.cls).title)}</div>
-        <div class="perf-track"><i class="zero" style="left:${zero}%"></i>
-          <b class="${st.ret >= 0 ? 'bg-pos' : 'bg-neg'}" style="left:${left}%;width:${Math.max(w, 0.8)}%"></b></div>
-        <div class="small num bold ${gainClass(st.ret)} perf-val">${st.hasValuation ? F.pctSigned(st.ret) : '—'}</div>
-      </div>`;
-    })
-    .join('');
-  const topTypes = topPerformingTypes(p);
   const returnChart = (metric) => {
     if (!typePerformance.length) return '<p class="muted small">No buy or sell transactions yet.</p>';
     const maxReturn = Math.max(0, ...typePerformance.map((item) =>
@@ -381,20 +350,7 @@ function renderAnalytics(p) {
   };
 
   return `
-  <section class="card analytics-summary">
-    <div class="muted small">Total portfolio return</div>
-    <div class="bigpct ${gainClass(summary.ret)}">${F.pctSigned(summary.ret)}
-      <span class="muted small">${F.signed(summary.totalGain)} on ${F.money(summary.invested)} net contributions</span></div>
-    ${summary.hasValuation ? '' : '<p class="muted small">Update Wallet Valuation for all current asset types to calculate return.</p>'}
-    ${valuationFreshnessNote(p)}
-  </section>
-
   <div class="analytics-grid">
-    <section class="card">
-      <h3>Return by asset type</h3>
-      ${perf || '<p class="muted small">No asset types yet.</p>'}
-    </section>
-
     <section class="card">
       <h3>Total Return by Asset Type (%)</h3>
       <p class="muted small">Includes realized sales and the current value of active holdings. Hover or focus a row for details.</p>
@@ -408,32 +364,9 @@ function renderAnalytics(p) {
     </section>
 
     <section class="card">
-      <div class="head"><h3>Top Gainers</h3><span class="muted small">by asset type</span></div>
-      <p class="muted small analytics-note">Individual asset returns are unavailable because wallet valuations are recorded by type.</p>
-      ${topTypes.length ? topTypes.map(({ asset, s, gain }) => `<div class="row">
-        ${icon(classInfo(asset.cls).glyph, classInfo(asset.cls).color)}
-        <div class="grow"><div class="t">${esc(classInfo(asset.cls).title)}</div><div class="muted small">Absolute gain ${F.signed(gain)}</div></div>
-        <div class="right"><div class="t num pos">${F.pctSigned(s.ret)}</div><div class="muted small">return</div></div>
-      </div>`).join('') : '<p class="muted small">No positive valued returns to rank yet.</p>'}
-    </section>
-
-    <section class="card">
       <div class="head"><div><h3>Monthly Cash Flow</h3><div class="muted small">Cash deposits and withdrawals</div></div><span class="muted small">12 months</span></div>
       <div class="legend small muted"><span><i class="cash-in"></i>Deposits</span><span><i class="cash-out"></i>Withdrawals</span></div>
       <div id="cash-flow-chart" class="chart"></div>
-    </section>
-
-    <section class="card">
-      <h3>Value vs. net contributions</h3>
-      <div id="ana-chart" class="chart"></div>
-      ${rangePicker(ui.anaRange, 'ar')}
-    </section>
-
-    <section class="card">
-      <h3>Wallet values by type</h3>
-      ${p.byClass().map((c) => `<div class="row">${icon(classInfo(c.cls).glyph, classInfo(c.cls).color)}
-        <div class="grow"><div class="t">${esc(classInfo(c.cls).title)}</div><div class="muted small">${c.hasValuation ? F.money(c.value) : 'Not valued'}</div></div>
-        <div class="t num ${gainClass(c.ret)}">${c.hasValuation ? F.pctSigned(c.ret) : '—'}</div></div>`).join('') || '<p class="muted small">No asset types yet.</p>'}
     </section>
 
     <section class="card">
@@ -594,13 +527,6 @@ function drawCharts(p) {
         label.textContent = pt ? F.date(new Date(pt.t)) : 'Total portfolio';
         value.textContent = F.money(pt ? pt.v : s.value);
       },
-    });
-  }
-  const ana = $('#ana-chart');
-  if (ana) {
-    lineChart(ana, p.series(ui.anaRange, 30), {
-      height: 190, axes: true, band: true,
-      fmtY: F.compact, fmtX: (t) => F.monthShort(new Date(t)),
     });
   }
   const monthlyReturn = $('#monthly-return-chart');
@@ -1187,8 +1113,6 @@ document.addEventListener('click', async (e) => {
   if (t.closest('#gear')) { ui.tab = 'settings'; render(); window.scrollTo(0, 0); return; }
   const hr = t.closest('[data-hr]');
   if (hr) { ui.heroRange = hr.dataset.hr; return render(); }
-  const ar = t.closest('[data-ar]');
-  if (ar) { ui.anaRange = ar.dataset.ar; return render(); }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
   const breakdownFilter = t.closest('[data-breakdown-filter]');

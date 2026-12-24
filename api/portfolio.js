@@ -30,8 +30,8 @@ export default async function handler(req, res) {
         await sql.transaction([
           sql`SELECT revision, updated_at FROM portfolio_state WHERE id = 1`,
           sql`
-            SELECT id, asset_type_id, name, is_active
-            FROM assets ORDER BY name, id
+            SELECT asset_id, asset_type_id, is_active
+            FROM assets ORDER BY asset_id
           `,
           sql`
             SELECT id, asset_id, transaction_type, amount, fees, transaction_date
@@ -120,10 +120,10 @@ export default async function handler(req, res) {
         WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
       `,
       sql`
-        INSERT INTO assets (id, asset_type_id, name, is_active)
-        SELECT record.id, record.asset_type_id, record.name, record.is_active
+        INSERT INTO assets (asset_id, asset_type_id, is_active)
+        SELECT record.asset_id, record.asset_type_id, record.is_active
         FROM jsonb_to_recordset(${JSON.stringify(records.assets)}::jsonb) AS record(
-          id text, asset_type_id text, name text, is_active boolean
+          asset_id text, asset_type_id text, is_active boolean
         )
         WHERE EXISTS (SELECT 1 FROM portfolio_state WHERE id = 1 AND write_token = ${writeToken})
       `,

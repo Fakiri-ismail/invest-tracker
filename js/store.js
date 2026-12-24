@@ -11,6 +11,18 @@ function blank() {
   return { assets: [], txs: [], cashTxs: [], valuations: [], updatedAt: 0, settings: { currency: defaultCurrency() } };
 }
 
+function assetNamesAsIds(portfolio) {
+  const idToName = new Map(portfolio.assets.map((asset) => [asset.id, asset.name]));
+  return {
+    ...portfolio,
+    assets: portfolio.assets.map((asset) => ({ ...asset, id: asset.name })),
+    txs: portfolio.txs.map((transaction) => ({
+      ...transaction,
+      assetId: idToName.get(transaction.assetId) ?? transaction.assetId,
+    })),
+  };
+}
+
 function localSettings(settings = {}) {
   const cleaned = { ...settings };
   delete cleaned.googleClientId;
@@ -23,12 +35,12 @@ function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && Array.isArray(raw.assets) && Array.isArray(raw.txs) && Array.isArray(raw.valuations)) {
-      return {
+      return assetNamesAsIds({
         ...blank(),
         ...raw,
         cashTxs: Array.isArray(raw.cashTxs) ? raw.cashTxs : [],
         settings: localSettings(raw.settings),
-      };
+      });
     }
     const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
     if (legacy?.settings) {
@@ -60,18 +72,18 @@ export function save({ touch = true } = {}) {
 
 /** Replace everything because the user asked for it (demo, wipe, file import). */
 export function replaceAll(next) {
-  data = {
+  data = assetNamesAsIds({
     ...blank(),
     ...next,
     cashTxs: Array.isArray(next.cashTxs) ? next.cashTxs : [],
     settings: localSettings(next.settings),
-  };
+  });
   save();
 }
 
 /** Apply a remote copy while preserving this device's settings and avoiding a sync loop. */
 export function restoreData(remote) {
-  data = {
+  data = assetNamesAsIds({
     ...blank(),
     assets: remote.assets,
     txs: remote.txs,
@@ -79,7 +91,7 @@ export function restoreData(remote) {
     valuations: remote.valuations,
     updatedAt: remote.updatedAt || Date.now(),
     settings: localSettings({ ...data.settings, ...(remote.settings || {}) }),
-  };
+  });
   persist();
 }
 
@@ -155,5 +167,5 @@ export function parseBackup(text) {
       throw new Error('Backup contains invalid wallet valuations');
     }
   }
-  return { ...d, cashTxs };
+  return assetNamesAsIds({ ...d, cashTxs });
 }

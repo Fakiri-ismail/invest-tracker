@@ -630,6 +630,7 @@ function openSheet(tx = null) {
       <label id="asset-name-label" class="lbl" for="asset-select">Name</label>
       <select id="asset-select" class="field" ${tx ? 'disabled' : ''}>${assetOptions(initialCls, initialAssetId)}</select>
       <input id="asset-new-name" class="field" placeholder="New asset name" maxlength="60" autocomplete="off" aria-label="New asset name" ${addingAsset ? '' : 'hidden'} />
+      <p id="asset-name-warning" class="warn small" hidden></p>
       <p id="sell-empty" class="muted small" hidden>No assets are currently available to sell. Add a Buy transaction first.</p>
       <label id="sell-entire-row" class="check-row" hidden>
         <input id="sell-entire" type="checkbox" />
@@ -671,6 +672,12 @@ function openSheet(tx = null) {
     const amountOk = amountText !== '' && amount > 0;
     const feesOk = feeText === '' || validNum(feeText);
     const name = addingAsset ? g('asset-new-name').value.trim() : selectedAsset?.name ?? '';
+    const conflictingName = addingAsset && data.assets.find((asset) =>
+      asset.name.toLowerCase() === name.toLowerCase() && asset.cls !== cls);
+    g('asset-name-warning').hidden = !conflictingName;
+    g('asset-name-warning').textContent = conflictingName
+      ? 'Asset names must be unique across all asset types.'
+      : '';
     g('asset-new-name').hidden = !addingAsset;
     g('asset-name-label').htmlFor = addingAsset ? 'asset-new-name' : 'asset-select';
     const sellAssetAvailable = tx
@@ -678,7 +685,7 @@ function openSheet(tx = null) {
       : !!selectedAsset && assetsForType(cls).some((asset) => asset.id === selectedAsset.id);
     const assetOk = !!name && !!cls && (addingAsset
       ? !tx && f.kind === 'buy'
-      : !!selectedAsset && (f.kind !== 'sell' || sellAssetAvailable));
+      : !!selectedAsset && (f.kind !== 'sell' || sellAssetAvailable)) && !conflictingName;
     const transactionForLedger = {
       kind: f.kind,
       amount,
@@ -782,13 +789,14 @@ function openSheet(tx = null) {
         ? g('asset-new-name').value.trim()
         : d.assets.find((asset) => asset.id === g('asset-select').value)?.name ?? '';
       const existingAsset = d.assets.find((asset) =>
-        asset.cls === cls && asset.name.toLowerCase() === name.toLowerCase() &&
+        asset.name.toLowerCase() === name.toLowerCase() &&
         (f.kind !== 'sell' ||
-          (asset.isActive !== false && netPurchasedAmount(asset.id, d.txs) > 0)));
+          (asset.cls === cls && asset.isActive !== false && netPurchasedAmount(asset.id, d.txs) > 0)));
       if (f.kind === 'sell' && !existingAsset) return;
       if (addingAsset) {
         if (f.kind !== 'buy') return;
-        assetId = existingAsset?.id ?? store.uid();
+        if (existingAsset && existingAsset.cls !== cls) return;
+        assetId = existingAsset?.id ?? name;
         if (!existingAsset) d.assets.push({ id: assetId, name, cls });
       } else {
         const selectedAsset = d.assets.find((asset) => asset.id === g('asset-select').value && asset.cls === cls);

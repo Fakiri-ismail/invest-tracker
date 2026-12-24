@@ -70,7 +70,7 @@ export function save({ touch = true } = {}) {
   if (touch) listeners.forEach((fn) => fn());
 }
 
-/** Replace everything because the user asked for it (demo, wipe, file import). */
+/** Replace the current portfolio with an imported backup or remote copy. */
 export function replaceAll(next) {
   data = assetNamesAsIds({
     ...blank(),

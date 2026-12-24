@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
@@ -146,7 +146,6 @@ function renderOverview(p) {
       <h2>Your portfolio starts here</h2>
       <p class="muted">Add your first transaction to see your value, allocation and performance.</p>
       <button class="btn primary" data-act="add">+ Add a transaction</button>
-      <button class="btn link" data-act="demo">Load demo data</button>
     </div>`;
   }
   const s = p.summary();
@@ -406,7 +405,7 @@ function syncLine() {
   const st = neon.state;
   const time = st.at ? new Date(st.at).toLocaleString(navigator.language, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   if (st.kind === 'syncing') return `<span class="muted">${esc(st.msg || 'Syncing…')}</span>`;
-  if (st.kind === 'ok') return `<span class="pos">● Synced with Neon</span> <span class="muted">${esc(time)}</span>`;
+  if (st.kind === 'ok') return `<span class="pos">● Synced :</span> <span class="muted">${esc(time)}</span>`;
   if (st.kind === 'off') return `<span class="muted">${esc(st.msg || 'Not connected')}</span>`;
   return `<span class="warn">● ${esc(st.msg || 'Not synced')}</span>`;
 }
@@ -423,14 +422,14 @@ function renderSettings() {
   return `
   <section class="card">
     <h3>Neon database</h3>
-    <p class="muted small" style="margin-bottom:12px">Your portfolio is synchronized to a private Neon PostgreSQL database through a secure Vercel API.</p>
+    <p class="muted small" style="margin-bottom:12px">Your portfolio is synchronized.</p>
     <div class="small" id="sync-line" style="margin-bottom:12px">${syncLine()}</div>
     ${neon.state.kind === 'conflict' ? `<p class="warn small" style="margin-bottom:12px">${esc(neon.state.msg)}</p>
       <div class="btns"><button class="btn" data-act="neon-cloud">Load Neon copy</button><button class="btn danger" data-act="neon-device">Replace Neon with this device</button></div>` :
       `<div class="btns"><button class="btn" data-act="neon-sync">Sync now</button><button class="btn danger" data-act="neon-logout">Log out</button></div>`}
   </section>
   <section class="card">
-    <h3>Local backup file</h3>
+    <h3>Local backup</h3>
     <p class="muted small" style="margin-bottom:12px">Export a JSON copy for safekeeping or import a backup. Last export: ${lastBackup}.</p>
     <div class="btns"><button class="btn" data-act="export">Export JSON</button><button class="btn" data-act="import">Import JSON</button></div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
@@ -448,18 +447,10 @@ function renderSettings() {
     <p class="muted small">All transactions, fees, and wallet valuations are recorded in EUR (€).</p>
   </section>
   <section class="card">
-    <h3>Your data</h3>
-    <div class="btns">
-      <button class="btn" data-act="demo">Load demo data</button>
-      <button class="btn danger" data-act="wipe">Delete all data</button>
-    </div>
-  </section>
-  <section class="card">
     <h3>Install</h3>
     ${deferredInstall ? '<button class="btn primary" data-act="install">Install InvestTrack</button>' : ''}
-    <p class="muted small">iPhone: open this page in Safari → Share → <b>Add to Home Screen</b>.<br>Android / desktop Chrome: menu → <b>Install app</b>.</p>
-  </section>
-  <p class="muted small center">InvestTrack · private single-user access, no tracking.</p>`;
+    <p class="muted small">iPhone: Safari → Share → <b>Add to Home Screen</b>.</p>
+  </section>`;
 }
 
 function renderLogin() {
@@ -1066,31 +1057,6 @@ function afterSync(result) {
   render();
 }
 
-function loadDemo() {
-  const d = store.get();
-  if ((d.assets.length || d.txs.length || d.cashTxs.length || d.valuations.length) &&
-    !confirm('This replaces your current data and will sync the demo portfolio to Neon. Continue?')) return;
-  store.replaceAll({ ...demoData(), settings: d.settings });
-  ui.tab = 'overview';
-  render();
-}
-
-async function wipeAll() {
-  if (!navigator.onLine) return alert('Connect to the internet before deleting your Neon portfolio.');
-  if (!confirm('Delete ALL your data from this device and Neon? This cannot be undone.')) return;
-  const settings = store.get().settings;
-  const previous = store.snapshot();
-  store.replaceAll({ assets: [], txs: [], valuations: [], settings });
-  const result = await neon.sync({ force: 'device' });
-  if (result !== 'uploaded') {
-    store.restoreData(previous);
-    alert(result === 'conflict'
-      ? 'The Neon portfolio changed on another device. Your local data has been restored; resolve the sync conflict before deleting.'
-      : 'The portfolio could not be deleted from Neon. Your local data has been restored.');
-  }
-  render();
-}
-
 document.addEventListener('click', async (e) => {
   const t = e.target;
   if (!t.closest('.action-menu')) setActionMenu(false);
@@ -1142,11 +1108,9 @@ document.addEventListener('click', async (e) => {
     render();
   } else if (!neon.state.authenticated) return;
   else if (act === 'add') openSheet();
-  else if (act === 'demo') loadDemo();
   else if (act === 'goto-settings') { ui.tab = 'settings'; render(); window.scrollTo(0, 0); }
   else if (act === 'export') exportBackup();
   else if (act === 'import') $('#import-file').click();
-  else if (act === 'wipe') wipeAll();
   else if (act === 'neon-sync') afterSync(await neon.sync());
   else if (act === 'neon-cloud') afterSync(await neon.sync({ force: 'cloud' }));
   else if (act === 'neon-device') {

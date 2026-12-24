@@ -13,7 +13,7 @@ npm install --global vercel
 vercel dev
 ```
 
-Open the local URL printed by Vercel. For local API testing, set `APP_ORIGIN` to that local origin and temporarily set `API_BASE_URL` in `js/config.js` to the same URL; restore the deployed API URL before pushing to GitHub. Configure `DATABASE_URL`, `APP_PASSWORD`, and `SESSION_SECRET` in the Vercel project before testing Neon sync. Click **Load demo data** to see sample content.
+Open the local URL printed by Vercel. For local API testing, set `APP_ORIGIN` to that local origin and temporarily set `API_BASE_URL` in `js/config.js` to the same URL; restore the deployed API URL before pushing to GitHub. Configure `DATABASE_URL`, `APP_PASSWORD`, and `SESSION_SECRET` in the Vercel project before testing Neon sync.
 
 Opening `index.html` directly or serving it with Python does not provide the required `/api` functions.
 
@@ -49,7 +49,6 @@ The app uses one private login password shared across your devices. There is no 
 - If both Neon and the device already contain different portfolios, InvestTrack asks you to choose **Neon copy** or **This device** before replacing either copy.
 - After login, changes sync automatically. Offline changes remain in the browser and retry when connectivity returns.
 - Google Drive and iCloud files are not automatically moved or deleted. Export a JSON file from the old app and import it in **Settings → Local backup file** if you need to move a previous manual backup.
-- **Delete all data** removes the portfolio from this device and Neon. Export a separate JSON copy periodically if you want an independent backup.
 
 ### Neon database structure
 

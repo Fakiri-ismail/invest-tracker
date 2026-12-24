@@ -7,7 +7,7 @@ export function makeFormatters(currency) {
   const pctSigned = new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' });
   const compact = new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 });
   const num = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
-  const dateShort = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  const dateShort = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const monthLong = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' });
   const monthNarrow = new Intl.DateTimeFormat(locale, { month: 'narrow' });
   const monthShort = new Intl.DateTimeFormat(locale, { month: 'short' });

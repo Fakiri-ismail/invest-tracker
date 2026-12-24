@@ -2,22 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Portfolio, cashLedgerValid } from '../js/engine.js';
 
-test('cash validation includes all movements through the transaction date, not later movements', () => {
+test('historical purchases include earlier purchases and deposits, excluding later movements', () => {
   const deposits = [
     { id: 'deposit-1', kind: 'deposit', amount: 242, date: '2025-05-01' },
     { id: 'deposit-2', kind: 'deposit', amount: 80, date: '2025-06-01' },
   ];
-  const purchase = { id: 'buy-1', kind: 'buy', amount: 20, fees: 0, date: '2025-06-02' };
-  const portfolio = new Portfolio([], [purchase], [], deposits);
+  const firstPurchase = { id: 'buy-1', kind: 'buy', amount: 16, fees: 0, date: '2025-05-01' };
+  const secondPurchase = { id: 'buy-2', kind: 'buy', amount: 20, fees: 0, date: '2025-06-02' };
+  const portfolio = new Portfolio([], [firstPurchase, secondPurchase], [], deposits);
 
-  assert.equal(cashLedgerValid(deposits, [purchase], '2025-06-02'), true);
-  assert.equal(portfolio.cashBalance(new Date('2025-06-02T12:00:00').getTime()), 302);
+  assert.equal(cashLedgerValid(deposits, [firstPurchase], firstPurchase.date), true);
+  assert.equal(cashLedgerValid(deposits, [firstPurchase, secondPurchase], secondPurchase.date), true);
+  assert.equal(portfolio.cashBalance(new Date('2026-12-24T12:00:00').getTime()), 286);
   assert.equal(cashLedgerValid(deposits, [
-    purchase,
+    firstPurchase,
+    secondPurchase,
     { id: 'later-buy', kind: 'buy', amount: 400, fees: 0, date: '2025-06-03' },
-  ], '2025-06-02'), true);
+  ], secondPurchase.date), true);
   assert.equal(cashLedgerValid(deposits, [
-    purchase,
+    firstPurchase,
+    secondPurchase,
     { id: 'later-buy', kind: 'buy', amount: 400, fees: 0, date: '2025-06-03' },
   ], '2025-06-03'), false);
 });

@@ -132,7 +132,7 @@ const ACTIVITY_ICONS = {
   buy: { image: 'buy.png', color: '#2062A9' },
   sell: { image: 'sell.png', color: '#E5AE24' },
   deposit: { image: 'down.png', color: '#57B875' },
-  withdraw: { image: 'down.png', color: '#FB7185' },
+  withdraw: { image: 'up.png', color: '#FB7185' },
 };
 
 function activityIcon(kind) {
@@ -164,6 +164,7 @@ function renderOverview(p) {
   }
   const s = p.summary();
   const alloc = p.allocation();
+  const sortedAlloc = [...alloc].sort((a, b) => b.share - a.share);
   const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
   const breakdownFilterTypes = [...new Set(['etf', ...breakdown.rows.map((row) => row.type)])];
   if (!breakdownFilterTypes.includes(ui.breakdownFilter)) {
@@ -215,10 +216,10 @@ function renderOverview(p) {
 
   <div class="overview-grid">
     <section class="card">
-      <div class="head"><h3>Portfolio allocation</h3><span class="muted small">by asset type</span></div>
-      ${alloc.length ? `<div class="alloc">
-        ${donut(alloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
-        <ul class="legend-list">${alloc
+      <div class="head"><h3>Portfolio Allocation</h3></div>
+      ${sortedAlloc.length ? `<div class="alloc">
+        ${donut(sortedAlloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
+        <ul class="legend-list">${sortedAlloc
           .map((a) => `<li><i style="background:${allocationColors.get(a.cls)}"></i><span class="grow">${esc(classInfo(a.cls).title)}</span><b class="num">${F.pct(a.share)}</b></li>`)
           .join('')}</ul>
       </div>` : `<p class="muted small">${assets.length

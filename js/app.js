@@ -249,7 +249,7 @@ function renderOverview(p) {
   </div>
 
   <section class="card">
-    <div class="head"><div><h3>Portfolio breakdown by asset type</h3><div class="muted small">Historical transactions and latest wallet value · Click a card for details</div></div></div>
+    <div class="head"><div><h3>Portfolio breakdown</h3></div></div>
     <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
       ${breakdownFilterTypes.map((type) => `<button type="button" class="pill ${ui.breakdownFilter === type ? 'on' : ''}" data-breakdown-filter="${esc(type)}" aria-pressed="${ui.breakdownFilter === type}">${esc(classInfo(type).title)}</button>`).join('')}
     </div>
@@ -273,7 +273,7 @@ function renderOverview(p) {
               <div class="asset-summary-metrics">
                 <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num neg">${F.money(row.bought)}</b></div>
                 <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num pos">${F.money(row.sold)}</b></div>
-                <div><span><i aria-hidden="true">€</i>Sell Fees</span><b class="num neg">${F.money(row.sellFees)}</b></div>
+                <div><span><i aria-hidden="true">%</i>ROI</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
               </div>
             </summary>
             <div class="asset-summary-details">
@@ -285,13 +285,13 @@ function renderOverview(p) {
       </div>
       ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
       <div class="asset-summary-total">
-        <div class="asset-summary-total-heading">Portfolio totals · All asset types</div>
+        <div class="asset-summary-total-heading">Portfolio totals</div>
         ${[
           ['Total Bought', breakdown.total.bought],
           ['Total Sold', breakdown.total.sold],
-          ['Total Sell Fees', breakdown.total.sellFees],
+          ['ROI', breakdown.total.roi === null ? 'N/A' : F.pctSigned(breakdown.total.roi)],
           ['Current Value', breakdown.total.currentValue],
-        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${F.money(value)}</b></div>`).join('')}
+        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${label === 'ROI' ? value : F.money(value)}</b></div>`).join('')}
       </div>` : '<p class="muted small">No investment transactions yet.</p>'}
   </section>
 

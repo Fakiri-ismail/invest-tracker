@@ -199,28 +199,46 @@ export function assetTypeBreakdown(assets, txs, values, at = new Date()) {
     const asset = assetById.get(tx.assetId);
     if (!asset?.cls || tx.date > throughDate) continue;
     if (!byType.has(asset.cls)) {
-      byType.set(asset.cls, { type: asset.cls, bought: 0, sold: 0, sellFees: 0 });
+      byType.set(asset.cls, { type: asset.cls, bought: 0, buyFees: 0, sold: 0, sellFees: 0 });
     }
     const totals = byType.get(asset.cls);
-    if (tx.kind === 'buy') totals.bought += tx.amount;
-    else if (tx.kind === 'sell') {
+    if (tx.kind === 'buy') {
+      totals.bought += tx.amount;
+      totals.buyFees += tx.fees || 0;
+    } else if (tx.kind === 'sell') {
       totals.sold += tx.amount;
       totals.sellFees += tx.fees || 0;
     }
   }
 
-  const rows = [...byType.values()].map((row) => ({
-    ...row,
-    currentValue: assets.some((asset) => asset.cls === row.type && asset.isActive !== false)
-      ? Number(values[row.type]) || 0
-      : 0,
-  }));
+  let totalInvestedForRoi = 0;
+  let totalProfitForRoi = 0;
+  let totalRoiKnown = true;
+  const rows = [...byType.values()].map((row) => {
+    const hasActiveAssets = assets.some((asset) => asset.cls === row.type && asset.isActive !== false);
+    const hasCurrentValue = !hasActiveAssets ||
+      (Object.prototype.hasOwnProperty.call(values, row.type) && Number.isFinite(Number(values[row.type])));
+    const currentValue = hasActiveAssets ? Number(values[row.type]) || 0 : 0;
+    const invested = row.bought + row.buyFees;
+    const profit = !hasCurrentValue
+      ? null
+      : currentValue + row.sold - row.sellFees - invested;
+    const roi = profit !== null && invested > 0 ? profit / invested : null;
+    totalInvestedForRoi += invested;
+    if (profit === null) totalRoiKnown = false;
+    else totalProfitForRoi += profit;
+    const { buyFees, ...displayRow } = row;
+    return { ...displayRow, currentValue, roi };
+  });
   const total = rows.reduce((sum, row) => ({
     bought: sum.bought + row.bought,
     sold: sum.sold + row.sold,
     sellFees: sum.sellFees + row.sellFees,
     currentValue: sum.currentValue + row.currentValue,
   }), { bought: 0, sold: 0, sellFees: 0, currentValue: 0 });
+  total.roi = totalRoiKnown && totalInvestedForRoi > 0
+    ? totalProfitForRoi / totalInvestedForRoi
+    : null;
   return { rows, total };
 }
 

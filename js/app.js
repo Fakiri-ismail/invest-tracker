@@ -355,13 +355,10 @@ function renderActivity(p) {
     <input id="search" class="search" type="search" placeholder="Search an asset" value="${esc(ui.search)}" autocomplete="off" />
     <div class="pills">${chips}</div>
     <div class="activity-date-filter">
-      <label class="activity-date-field" for="activity-from">From
-        <input class="field" type="date" id="activity-from" value="${esc(ui.activityFrom)}" />
-      </label>
-      <label class="activity-date-field" for="activity-to">To
-        <input class="field" type="date" id="activity-to" value="${esc(ui.activityTo)}" />
-      </label>
-      <button class="btn activity-date-clear" type="button" data-clear-activity-dates ${ui.activityFrom || ui.activityTo ? '' : 'disabled'}>Clear dates</button>
+      <input class="field" type="date" id="activity-from" aria-label="Start date" value="${esc(ui.activityFrom)}" />
+      <span class="activity-date-to">To</span>
+      <input class="field" type="date" id="activity-to" aria-label="End date" value="${esc(ui.activityTo)}" />
+      <button class="btn activity-date-clear" type="button" data-clear-activity-dates ${ui.activityFrom || ui.activityTo ? '' : 'disabled'}>Clear</button>
     </div>
     <div id="activity-list">${activityList(p)}</div>`;
 }

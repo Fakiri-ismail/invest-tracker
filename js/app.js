@@ -14,6 +14,7 @@ const ui = {
   anaRange: '1Y',
   filter: 'all',
   search: '',
+  breakdownFilter: 'all',
 };
 
 let F = makeFormatters(store.get().settings.currency);
@@ -172,6 +173,13 @@ function renderOverview(p) {
   const holdings = p.holdings();
   const alloc = p.allocation();
   const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
+  const breakdownTypes = new Set(breakdown.rows.map((row) => row.type));
+  if (ui.breakdownFilter !== 'all' && !breakdownTypes.has(ui.breakdownFilter)) {
+    ui.breakdownFilter = 'all';
+  }
+  const visibleBreakdownRows = ui.breakdownFilter === 'all'
+    ? breakdown.rows
+    : breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -180,6 +188,15 @@ function renderOverview(p) {
       CUSTOM_ALLOCATION_COLORS[customColorIndex++ % CUSTOM_ALLOCATION_COLORS.length]);
   }
   const byId = new Map(assets.map((a) => [a.id, a]));
+  const breakdownActivity = new Map();
+  for (const transaction of p.txs) {
+    const asset = byId.get(transaction.assetId);
+    if (!asset?.cls || transaction.date > isoDay()) continue;
+    const activity = breakdownActivity.get(asset.cls) || { buys: 0, sells: 0 };
+    if (transaction.kind === 'buy') activity.buys += 1;
+    else if (transaction.kind === 'sell') activity.sells += 1;
+    breakdownActivity.set(asset.cls, activity);
+  }
   const recent = [
     ...p.txs.map((transaction) => ({
       date: transaction.date,
@@ -234,28 +251,50 @@ function renderOverview(p) {
   </div>
 
   <section class="card">
-    <div class="head"><div><h3>Portfolio breakdown by asset type</h3><div class="muted small">Historical transactions and latest wallet value</div></div></div>
-    ${breakdown.rows.length ? `<div class="asset-breakdown-wrap">
-      <table class="asset-breakdown">
-        <thead><tr><th>Asset Type</th><th>Total Bought</th><th>Total Sold</th><th>Total Sell Fees</th><th>Current Value</th></tr></thead>
-        <tbody>
-          ${breakdown.rows.map((row) => `<tr>
-            <th scope="row">${esc(classInfo(row.type).title)}</th>
-            <td class="num">${F.money(row.bought)}</td>
-            <td class="num">${F.money(row.sold)}</td>
-            <td class="num">${F.money(row.sellFees)}</td>
-            <td class="num">${F.money(row.currentValue)}</td>
-          </tr>`).join('')}
-          <tr class="asset-breakdown-total">
-            <th scope="row">Total</th>
-            <td class="num">${F.money(breakdown.total.bought)}</td>
-            <td class="num">${F.money(breakdown.total.sold)}</td>
-            <td class="num">${F.money(breakdown.total.sellFees)}</td>
-            <td class="num">${F.money(breakdown.total.currentValue)}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>` : '<p class="muted small">No investment transactions yet.</p>'}
+    <div class="head"><div><h3>Portfolio breakdown by asset type</h3><div class="muted small">Historical transactions and latest wallet value · Click a card for details</div></div></div>
+    ${breakdown.rows.length ? `
+      <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
+        <button type="button" class="pill ${ui.breakdownFilter === 'all' ? 'on' : ''}" data-breakdown-filter="all" aria-pressed="${ui.breakdownFilter === 'all'}">All types</button>
+        ${breakdown.rows.map((row) => `<button type="button" class="pill ${ui.breakdownFilter === row.type ? 'on' : ''}" data-breakdown-filter="${esc(row.type)}" aria-pressed="${ui.breakdownFilter === row.type}">${esc(classInfo(row.type).title)}</button>`).join('')}
+      </div>
+      <div class="asset-summary-grid">
+        ${visibleBreakdownRows.map((row) => {
+          const info = classInfo(row.type);
+          const share = breakdown.total.currentValue > 0 ? row.currentValue / breakdown.total.currentValue : 0;
+          const activity = breakdownActivity.get(row.type) || { buys: 0, sells: 0 };
+          return `<details class="asset-summary-card">
+            <summary>
+              <div class="asset-summary-top">${icon(info.glyph, info.color)}
+                <div class="grow"><div class="t">${esc(info.title)}</div><div class="muted small">Asset type</div></div>
+                <span class="asset-summary-chevron" aria-hidden="true">⌄</span>
+              </div>
+              <div class="asset-summary-value"><span class="muted small">Current Value</span><strong class="num">${F.money(row.currentValue)}</strong></div>
+              <div class="asset-allocation">
+                <div class="asset-allocation-label"><span class="muted small">Portfolio allocation</span><b class="num">${F.pct(share)}</b></div>
+                <div class="asset-allocation-track"><i style="width:${Math.min(share * 100, 100)}%;--allocation-color:${info.color}"></i></div>
+              </div>
+              <div class="asset-summary-metrics">
+                <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num neg">${F.money(row.bought)}</b></div>
+                <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num pos">${F.money(row.sold)}</b></div>
+                <div><span><i aria-hidden="true">€</i>Sell Fees</span><b class="num neg">${F.money(row.sellFees)}</b></div>
+              </div>
+            </summary>
+            <div class="asset-summary-details">
+              <span>Transactions <b>${activity.buys} buys · ${activity.sells} sells</b></span>
+              <span>Net sale proceeds <b class="num ${gainClass(row.sold - row.sellFees)}">${F.money(row.sold - row.sellFees)}</b></span>
+            </div>
+          </details>`;
+        }).join('')}
+      </div>
+      <div class="asset-summary-total">
+        <div class="asset-summary-total-heading">Portfolio totals · All asset types</div>
+        ${[
+          ['Total Bought', breakdown.total.bought],
+          ['Total Sold', breakdown.total.sold],
+          ['Total Sell Fees', breakdown.total.sellFees],
+          ['Current Value', breakdown.total.currentValue],
+        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${F.money(value)}</b></div>`).join('')}
+      </div>` : '<p class="muted small">No investment transactions yet.</p>'}
   </section>
 
   <section class="card">
@@ -1181,6 +1220,11 @@ document.addEventListener('click', async (e) => {
   if (ar) { ui.anaRange = ar.dataset.ar; return render(); }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
+  const breakdownFilter = t.closest('[data-breakdown-filter]');
+  if (breakdownFilter) {
+    ui.breakdownFilter = breakdownFilter.dataset.breakdownFilter;
+    return render();
+  }
   const cashEdit = t.closest('[data-edit-cash]');
   if (cashEdit) {
     const transaction = store.get().cashTxs.find((item) => item.id === cashEdit.dataset.editCash);

@@ -318,16 +318,12 @@ export class Portfolio {
       if (transaction.date > isoDay(new Date(at))) return sum;
       return sum + (transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
     }, 0);
-    const weightedInvested = weightedFlows(this.cashTxs.map((transaction) => ({
-      date: transaction.date,
-      amount: transaction.kind === 'deposit' ? transaction.amount : -transaction.amount,
-    })), at);
     const totalGain = hasValuation ? value - invested : 0;
     return {
       value,
       invested,
       totalGain,
-      ret: hasValuation && weightedInvested > 0 ? totalGain / weightedInvested : 0,
+      ret: hasValuation && invested > 0 ? totalGain / invested : 0,
       hasValuation,
     };
   }

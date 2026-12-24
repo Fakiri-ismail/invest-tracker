@@ -174,3 +174,20 @@ test('cash withdrawals reduce net contributions but are not portfolio losses', (
   assert.equal(summary.totalGain, 0);
   assert.equal(summary.ret, 0);
 });
+
+test('overall return uses full net contributions rather than date-weighted contributions', () => {
+  const portfolio = new Portfolio(
+    [{ id: 'stock', name: 'Stock', cls: 'stocks' }],
+    [{ id: 'buy', assetId: 'stock', kind: 'buy', amount: 5083.3, fees: 0, date: '2025-08-01' }],
+    [{ id: 'valuation', date: '2026-12-24', values: { stocks: 4755.48 } }],
+    [
+      { id: 'deposit-1', kind: 'deposit', amount: 3000, date: '2025-05-01' },
+      { id: 'deposit-2', kind: 'deposit', amount: 2083.3, date: '2025-08-01' },
+    ],
+  );
+
+  const summary = portfolio.summary(new Date('2026-12-24T12:00:00'));
+  assert.equal(summary.invested, 5083.3);
+  assert.ok(Math.abs(summary.totalGain - (-327.82)) < 1e-9);
+  assert.ok(Math.abs(summary.ret - (-327.82 / 5083.3)) < 1e-12);
+});

@@ -195,7 +195,7 @@ function renderOverview(p) {
   <section class="hero">
     <div class="portfolio-heading">
       <div>
-        <div class="muted" id="hero-label">Wallet Value</div>
+        <div class="muted" id="hero-label">Total portfolio</div>
         <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
       </div>
       <div class="portfolio-chips">
@@ -246,8 +246,8 @@ function renderOverview(p) {
                 <div class="asset-allocation-track"><i style="width:${Math.min(share * 100, 100)}%;--allocation-color:${info.color}"></i></div>
               </div>
               <div class="asset-summary-metrics">
-                <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num neg">${F.money(row.bought)}</b></div>
-                <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num pos">${F.money(row.sold)}</b></div>
+                <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num">${F.money(row.bought)}</b></div>
+                <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num">${F.money(row.sold)}</b></div>
                 <div><span><i aria-hidden="true">€</i>ROI (€)</span><b class="num ${row.roiEur === null ? '' : gainClass(row.roiEur)}">${row.roiEur === null ? 'N/A' : F.signed(row.roiEur)}</b></div>
                 <div><span><i aria-hidden="true">%</i>ROI (%)</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
               </div>
@@ -267,7 +267,6 @@ function renderOverview(p) {
           ['Total Sold', breakdown.total.sold],
           ['ROI (€)', breakdown.total.roiEur === null ? 'N/A' : F.signed(breakdown.total.roiEur)],
           ['ROI (%)', breakdown.total.roi === null ? 'N/A' : F.pctSigned(breakdown.total.roi)],
-          ['Current Value', breakdown.total.currentValue],
         ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${['ROI (€)', 'ROI (%)'].includes(label) ? value : F.money(value)}</b></div>`).join('')}
       </div>` : '<p class="muted small">No investment transactions yet.</p>'}
   </section>

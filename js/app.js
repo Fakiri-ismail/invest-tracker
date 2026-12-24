@@ -147,12 +147,12 @@ function txRow(t, asset) {
 
 function cashRow(transaction) {
   const isDeposit = transaction.kind === 'deposit';
-  return `<div class="row">
+  return `<button type="button" class="row tx" data-edit-cash="${esc(transaction.id)}">
     ${icon(isDeposit ? '↓' : '↑', isDeposit ? '#16834A' : '#E5AE24')}
     <div class="grow"><div class="t">${isDeposit ? 'Cash deposit' : 'Cash withdrawal'}</div>
       <div class="muted small">${F.date(transaction.date)}${transaction.note ? ` · ${esc(transaction.note)}` : ''}</div></div>
     <div class="t num ${isDeposit ? 'pos' : 'neg'}">${isDeposit ? '+' : '−'}${F.money(transaction.amount)}</div>
-  </div>`;
+  </button>`;
 }
 
 // ---- Views -----------------------------------------------------------------
@@ -893,24 +893,24 @@ function openValuationSheet() {
   sync();
 }
 
-function openCashSheet() {
+function openCashSheet(existingTransaction = null) {
   const data = store.get();
-  let kind = 'deposit';
+  let kind = existingTransaction?.kind ?? 'deposit';
   sheetRoot.innerHTML = `
   <div class="scrim" data-close></div>
   <form class="sheet" id="cash-form" novalidate role="dialog" aria-modal="true" aria-label="Cash">
     <div class="sheet-head">
-      <b>Cash</b>
+      <b id="cash-sheet-title">${existingTransaction ? `Edit ${kind === 'deposit' ? 'Deposit' : 'Withdraw'}` : 'Cash'}</b>
     </div>
     <div class="sheet-body">
       <div class="seg" id="cash-kind-seg">
-        <button type="button" data-cash-kind="deposit" class="on">Deposit</button>
-        <button type="button" data-cash-kind="withdraw">Withdraw</button>
+        <button type="button" data-cash-kind="deposit" class="${kind === 'deposit' ? 'on' : ''}">Deposit</button>
+        <button type="button" data-cash-kind="withdraw" class="${kind === 'withdraw' ? 'on' : ''}">Withdraw</button>
       </div>
       <label class="lbl" for="cash-amount">Amount (€)</label>
-      <input id="cash-amount" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" />
+      <input id="cash-amount" class="field" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${existingTransaction?.amount ?? ''}" />
       <label class="lbl" for="cash-date">Date</label>
-      <input id="cash-date" class="field" type="date" max="${isoDay()}" value="${isoDay()}" />
+      <input id="cash-date" class="field" type="date" max="${isoDay()}" value="${existingTransaction?.date ?? isoDay()}" />
       <p class="muted small" id="cash-balance-hint">Current cash balance: ${F.money(new Portfolio(data.assets, data.txs, data.valuations, data.cashTxs).cashBalance())}. Buys reduce cash and sells add net proceeds. If cash is negative, record the missing deposit using its original date.</p>
       <div class="sheet-actions">
         <button type="button" class="btn danger" data-close>Cancel</button>
@@ -931,9 +931,22 @@ function openCashSheet() {
   const sync = () => {
     const raw = amount.value.trim();
     const value = parseNum(raw);
-    const record = { kind, amount: value, date: date.value };
-    save.disabled = !raw || value <= 0 || !date.value ||
-      !cashLedgerValid([...data.cashTxs, record], data.txs, record.date);
+    const currentData = store.get();
+    const previous = existingTransaction
+      ? currentData.cashTxs.find((transaction) => transaction.id === existingTransaction.id)
+      : null;
+    const record = {
+      ...(previous || {}),
+      kind,
+      amount: value,
+      date: date.value,
+    };
+    const nextCashTxs = existingTransaction
+      ? previous && currentData.cashTxs.map((transaction) =>
+        transaction.id === existingTransaction.id ? record : transaction)
+      : [...currentData.cashTxs, record];
+    save.disabled = !raw || value <= 0 || !date.value || !nextCashTxs ||
+      !cashLedgerValid(nextCashTxs, currentData.txs, existingTransaction ? undefined : record.date);
   };
 
   form.querySelector('#cash-kind-seg').addEventListener('click', (event) => {
@@ -941,6 +954,9 @@ function openCashSheet() {
     if (!button) return;
     kind = button.dataset.cashKind;
     form.querySelectorAll('[data-cash-kind]').forEach((item) => item.classList.toggle('on', item === button));
+    if (existingTransaction) {
+      $('#cash-sheet-title', form).textContent = `Edit ${kind === 'deposit' ? 'Deposit' : 'Withdraw'}`;
+    }
     sync();
   });
   form.addEventListener('input', sync);
@@ -948,14 +964,26 @@ function openCashSheet() {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (save.disabled) return;
+    const currentData = store.get();
+    const index = existingTransaction
+      ? currentData.cashTxs.findIndex((transaction) => transaction.id === existingTransaction.id)
+      : -1;
+    if (existingTransaction && index < 0) {
+      alert('This cash operation is no longer available. Refresh history and try again.');
+      return;
+    }
     const record = {
-      id: store.uid(),
+      ...(existingTransaction ? currentData.cashTxs[index] : { id: store.uid() }),
       kind,
       amount: parseNum(amount.value),
       date: date.value,
     };
-    if (!cashLedgerValid([...data.cashTxs, record], data.txs, record.date)) return;
-    data.cashTxs.push(record);
+    const nextCashTxs = existingTransaction
+      ? currentData.cashTxs.map((transaction, transactionIndex) =>
+        transactionIndex === index ? record : transaction)
+      : [...currentData.cashTxs, record];
+    if (!cashLedgerValid(nextCashTxs, currentData.txs, existingTransaction ? undefined : record.date)) return;
+    currentData.cashTxs = nextCashTxs;
     store.save();
     close();
     render();
@@ -1057,6 +1085,12 @@ document.addEventListener('click', async (e) => {
   if (ar) { ui.anaRange = ar.dataset.ar; return render(); }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
+  const cashEdit = t.closest('[data-edit-cash]');
+  if (cashEdit) {
+    const transaction = store.get().cashTxs.find((item) => item.id === cashEdit.dataset.editCash);
+    if (transaction) openCashSheet(transaction);
+    return;
+  }
   const ed = t.closest('[data-edit]');
   if (ed) {
     const tx = store.get().txs.find((x) => x.id === ed.dataset.edit);

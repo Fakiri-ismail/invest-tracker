@@ -45,6 +45,28 @@ export function cashFlow(t) {
   return 0;
 }
 
+export function cashLedgerValid(cashTxs, txs, throughDate) {
+  const changes = new Map();
+  const addChange = (date, amount) => {
+    const day = date instanceof Date ? isoDay(date) : String(date).slice(0, 10);
+    if (throughDate && day > throughDate) return;
+    changes.set(day, (changes.get(day) || 0) + amount);
+  };
+  for (const transaction of cashTxs) {
+    addChange(transaction.date, transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
+  }
+  for (const transaction of txs) {
+    addChange(transaction.date, cashFlow(transaction));
+  }
+
+  let balance = 0;
+  for (const [, dailyChange] of [...changes].sort(([left], [right]) => left.localeCompare(right))) {
+    balance += dailyChange;
+    if (balance < -0.005) return false;
+  }
+  return true;
+}
+
 export class Portfolio {
   constructor(assets, txs, valuations = [], cashTxs = []) {
     this.assets = assets;

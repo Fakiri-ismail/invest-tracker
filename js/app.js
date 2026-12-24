@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, cashFlow, demoData, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, cashFlow, cashLedgerValid, demoData, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, donut, bars, groupedBars } from './charts.js';
 import * as store from './store.js';
@@ -687,7 +687,7 @@ function openSheet(tx = null) {
     };
     const otherTransactions = data.txs.filter((transaction) => transaction.id !== tx?.id);
     const cashLedgerOk = !amountOk || !feesOk || !g('date').value ||
-      validCashLedger(data.cashTxs, [...otherTransactions, transactionForLedger]);
+      cashLedgerValid(data.cashTxs, [...otherTransactions, transactionForLedger], transactionForLedger.date);
     const cashWarning = g('cash-ledger-warning');
     cashWarning.hidden = !amountOk || !feesOk || !g('date').value || cashLedgerOk;
     cashWarning.textContent = f.kind === 'buy'
@@ -757,7 +757,7 @@ function openSheet(tx = null) {
     if (!confirm('Delete this transaction?')) return;
     const d = store.get();
     const remainingTransactions = d.txs.filter((t) => t.id !== tx.id);
-    if (!validCashLedger(d.cashTxs, remainingTransactions)) {
+    if (!cashLedgerValid(d.cashTxs, remainingTransactions)) {
       alert('Deleting this transaction would make the cash balance negative. Add or correct a cash deposit first.');
       return;
     }
@@ -806,7 +806,7 @@ function openSheet(tx = null) {
       note: tx?.note || '',
     };
     const otherTransactions = d.txs.filter((transaction) => transaction.id !== rec.id);
-    if (!validCashLedger(d.cashTxs, [...otherTransactions, rec])) {
+    if (!cashLedgerValid(d.cashTxs, [...otherTransactions, rec], rec.date)) {
       const warning = g('cash-ledger-warning');
       warning.hidden = false;
       warning.textContent = f.kind === 'buy'
@@ -885,24 +885,6 @@ function openValuationSheet() {
   sync();
 }
 
-function validCashLedger(cashTxs, txs) {
-  const changes = new Map();
-  const addChange = (date, amount) => changes.set(date, (changes.get(date) || 0) + amount);
-  for (const transaction of cashTxs) {
-    addChange(transaction.date, transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
-  }
-  for (const transaction of txs) {
-    addChange(transaction.date, cashFlow(transaction));
-  }
-
-  let balance = 0;
-  for (const [, dailyChange] of [...changes].sort(([left], [right]) => left.localeCompare(right))) {
-    balance += dailyChange;
-    if (balance < -0.005) return false;
-  }
-  return true;
-}
-
 function openCashSheet() {
   const data = store.get();
   let kind = 'deposit';
@@ -943,7 +925,7 @@ function openCashSheet() {
     const value = parseNum(raw);
     const record = { kind, amount: value, date: date.value };
     save.disabled = !raw || value <= 0 || !date.value ||
-      !validCashLedger([...data.cashTxs, record], data.txs);
+      !cashLedgerValid([...data.cashTxs, record], data.txs, record.date);
   };
 
   form.querySelector('#cash-kind-seg').addEventListener('click', (event) => {
@@ -964,7 +946,7 @@ function openCashSheet() {
       amount: parseNum(amount.value),
       date: date.value,
     };
-    if (!validCashLedger([...data.cashTxs, record], data.txs)) return;
+    if (!cashLedgerValid([...data.cashTxs, record], data.txs, record.date)) return;
     data.cashTxs.push(record);
     store.save();
     close();

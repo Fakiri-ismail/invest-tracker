@@ -1,6 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio } from '../js/engine.js';
+import { Portfolio, cashLedgerValid } from '../js/engine.js';
+
+test('cash validation includes all movements through the transaction date, not later movements', () => {
+  const deposits = [
+    { id: 'deposit-1', kind: 'deposit', amount: 242, date: '2025-05-01' },
+    { id: 'deposit-2', kind: 'deposit', amount: 80, date: '2025-06-01' },
+  ];
+  const purchase = { id: 'buy-1', kind: 'buy', amount: 20, fees: 0, date: '2025-06-02' };
+  const portfolio = new Portfolio([], [purchase], [], deposits);
+
+  assert.equal(cashLedgerValid(deposits, [purchase], '2025-06-02'), true);
+  assert.equal(portfolio.cashBalance(new Date('2025-06-02T12:00:00').getTime()), 302);
+  assert.equal(cashLedgerValid(deposits, [
+    purchase,
+    { id: 'later-buy', kind: 'buy', amount: 400, fees: 0, date: '2025-06-03' },
+  ], '2025-06-02'), true);
+  assert.equal(cashLedgerValid(deposits, [
+    purchase,
+    { id: 'later-buy', kind: 'buy', amount: 400, fees: 0, date: '2025-06-03' },
+  ], '2025-06-03'), false);
+});
+
+test('cash validation accounts for withdrawals, fees, and dated transaction order', () => {
+  const cashTxs = [
+    { id: 'deposit-1', kind: 'deposit', amount: 500, date: '2025-01-01' },
+    { id: 'withdraw-1', kind: 'withdraw', amount: 100, date: '2025-01-03' },
+  ];
+  const txs = [
+    { id: 'buy-1', kind: 'buy', amount: 250, fees: 5, date: '2025-01-02' },
+    { id: 'sell-1', kind: 'sell', amount: 50, fees: 2, date: '2025-01-04' },
+    { id: 'buy-2', kind: 'buy', amount: 190, fees: 3, date: '2025-01-05' },
+  ];
+
+  assert.equal(cashLedgerValid(cashTxs, txs, '2025-01-05'), true);
+  assert.equal(cashLedgerValid(cashTxs, [
+    ...txs,
+    { id: 'buy-3', kind: 'buy', amount: 1, fees: 0, date: '2025-01-06' },
+  ], '2025-01-06'), false);
+  assert.equal(cashLedgerValid(cashTxs, txs, '2025-01-02'), true);
+});
 
 test('portfolio cash and return include investment settlements without double-counting contributions', () => {
   const portfolio = new Portfolio(

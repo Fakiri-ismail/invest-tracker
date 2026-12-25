@@ -1,33 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, assetInvestmentAllocation, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
-
-test('asset investment allocation excludes inactive assets, sorts purchases, and nets sales', () => {
-  const assets = [
-    { id: 'empty', name: 'New Asset', cls: 'etf' },
-    { id: 'share', name: 'Example Inc.', cls: 'stocks' },
-    { id: 'inactive', name: 'Inactive Asset', cls: 'etf', isActive: false },
-    { id: 'fund', name: 'Global Fund', cls: 'etf' },
-  ];
-  const txs = [
-    { id: 'fund-buy-1', assetId: 'fund', kind: 'buy', amount: 120, fees: 5, date: '2025-01-01' },
-    { id: 'fund-buy-2', assetId: 'fund', kind: 'buy', amount: 30, fees: 1, date: '2025-02-01' },
-    { id: 'fund-sell', assetId: 'fund', kind: 'sell', amount: 80, fees: 2, date: '2025-03-01' },
-    { id: 'share-buy', assetId: 'share', kind: 'buy', amount: 50, fees: 3, date: '2025-01-01' },
-    { id: 'inactive-buy', assetId: 'inactive', kind: 'buy', amount: 900, fees: 0, date: '2025-01-01' },
-    { id: 'orphan-buy', assetId: 'removed', kind: 'buy', amount: 900, fees: 0, date: '2025-01-01' },
-  ];
-
-  assert.deepEqual(assetInvestmentAllocation(assets, txs), [
-    { assetId: 'fund', name: 'Global Fund', bought: 150, netInvested: 70 },
-    { assetId: 'share', name: 'Example Inc.', bought: 50, netInvested: 50 },
-    { assetId: 'empty', name: 'New Asset', bought: 0, netInvested: 0 },
-  ]);
-  assert.deepEqual(assetInvestmentAllocation(assets.filter((asset) => asset.cls === 'etf'), txs), [
-    { assetId: 'fund', name: 'Global Fund', bought: 150, netInvested: 70 },
-    { assetId: 'empty', name: 'New Asset', bought: 0, netInvested: 0 },
-  ]);
-});
+import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
 
 test('overview asset breakdown separates buy amounts, sale amounts, sell fees, and sold-out value', () => {
   const assets = [

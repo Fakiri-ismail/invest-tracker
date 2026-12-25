@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetInvestmentAllocation, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, interactiveDonut, bars, monthlyBars } from './charts.js';
 import * as store from './store.js';
@@ -16,13 +16,11 @@ const ui = {
   activityTo: '',
   search: '',
   breakdownFilter: 'etf',
-  investmentAsset: null,
   portfolioAsset: null,
 };
 
 let F = makeFormatters(store.get().settings.currency);
 let deferredInstall = null;
-let overviewInvestmentAllocation = { items: [], total: 0 };
 let overviewPortfolioAllocation = { items: [], total: 0 };
 
 // ---- Small view helpers -----------------------------------------------------
@@ -55,10 +53,6 @@ const ALLOCATION_COLORS = {
   crypto: '#8A63C7',
 };
 const CUSTOM_ALLOCATION_COLORS = ['#D96B4B', '#28A598', '#C85584', '#82963A'];
-const ASSET_ALLOCATION_COLORS = [
-  '#18864B', '#E5AE24', '#3478C7', '#8A63C7', '#D96B4B',
-  '#28A598', '#C85584', '#82963A', '#5575A8', '#C0782D',
-];
 
 function assetTypes(assets) {
   const present = new Set(assets.map((asset) => asset.cls).filter(Boolean));
@@ -185,18 +179,6 @@ function renderOverview(p) {
     ui.breakdownFilter = 'etf';
   }
   const visibleBreakdownRows = breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
-  const visibleAssets = assets.filter((asset) => asset.cls === ui.breakdownFilter);
-  const assetColorById = new Map(assets.map((asset, index) =>
-    [asset.id, ASSET_ALLOCATION_COLORS[index % ASSET_ALLOCATION_COLORS.length]]));
-  const investments = assetInvestmentAllocation(visibleAssets, p.txs);
-  const investmentTotal = investments.reduce((sum, asset) => sum + asset.bought, 0);
-  overviewInvestmentAllocation = {
-    total: investmentTotal,
-    items: investments.map((asset) => ({
-      ...asset,
-      color: assetColorById.get(asset.assetId),
-    })),
-  };
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -300,12 +282,6 @@ function renderOverview(p) {
       </div>
       ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
       ` : '<p class="muted small">No investment transactions yet.</p>'}
-      <div class="asset-investment-allocation">
-        <div class="asset-investment-heading">
-          <div><h4>Invested capital allocation</h4><div class="muted small">Based on purchase transactions</div></div>
-        </div>
-        <div id="investment-allocation-chart" class="chart"></div>
-      </div>
   </section>
   </div>
 
@@ -593,16 +569,6 @@ function drawCharts(p) {
       },
     });
   }
-  const investmentChart = $('#investment-allocation-chart');
-  if (investmentChart) {
-    interactiveDonut(investmentChart, overviewInvestmentAllocation.items, {
-      total: overviewInvestmentAllocation.total,
-      selectedId: ui.investmentAsset,
-      fmtMoney: F.money,
-      fmtPercent: F.pct,
-      onSelect: (assetId) => { ui.investmentAsset = assetId; },
-    });
-  }
   const portfolioChart = $('#portfolio-allocation-chart');
   if (portfolioChart) {
     interactiveDonut(portfolioChart, overviewPortfolioAllocation.items, {
@@ -610,12 +576,7 @@ function drawCharts(p) {
       selectedId: ui.portfolioAsset,
       fmtMoney: F.money,
       fmtPercent: F.pct,
-      getValue: (item) => item.value,
-      getShare: (item) => item.share,
-      totalLabel: 'Total portfolio',
-      showItemName: true,
       chartLabel: 'Portfolio allocation by asset type',
-      layoutClass: 'investment-chart-layout portfolio-allocation-layout',
       onSelect: (assetType) => { ui.portfolioAsset = assetType; },
     });
   }

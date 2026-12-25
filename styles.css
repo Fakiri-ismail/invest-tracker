@@ -168,32 +168,21 @@ main.wide { max-width: 1120px; }
 .asset-summary-details { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--card) 72%, transparent); font-size: 0.75rem; }
 .asset-summary-details span { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .asset-summary-details b { color: var(--text); font-weight: 600; }
-.asset-investment-allocation { container-type: inline-size; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--card-hi) 45%, transparent); }
-.asset-investment-heading { margin-bottom: 12px; }
-.asset-investment-heading h4 { font-size: 0.9375rem; font-weight: 700; margin-bottom: 3px; }
-.investment-chart-layout { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; align-items: center; animation: allocation-enter 220ms ease-out; }
-.investment-donut { position: relative; width: 100%; max-width: 220px; aspect-ratio: 1; }
-.investment-donut-svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.investment-donut-slice { cursor: pointer; opacity: 0.85; transition: opacity 180ms ease, stroke-width 180ms ease, filter 180ms ease; }
-.investment-donut-slice:hover, .investment-donut-slice:focus-visible, .investment-donut-slice.is-highlighted { opacity: 1; stroke-width: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.24)); outline: none; }
-.investment-donut-slice:focus-visible { stroke: var(--text); }
-.investment-donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; text-align: center; }
-.investment-donut-center span { max-width: 82%; overflow: hidden; color: var(--muted); font-size: 0.6875rem; text-overflow: ellipsis; white-space: nowrap; }
-.investment-donut-center b { max-width: 78%; font-size: clamp(0.8rem, 2.5vw, 1rem); overflow-wrap: anywhere; }
-.investment-chart-legend { display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; max-height: 220px; overflow-y: auto; }
-.investment-legend-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 9px; text-align: left; transition: background 160ms ease; }
-.investment-legend-item:hover, .investment-legend-item:focus-visible, .investment-legend-item.is-highlighted { background: color-mix(in srgb, var(--allocation-color) 12%, transparent); outline: none; }
-.investment-legend-item:focus-visible { box-shadow: inset 0 0 0 1px var(--allocation-color); }
-.investment-legend-item i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--allocation-color); }
-.investment-legend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
-.investment-legend-share { font-size: 0.8125rem; white-space: nowrap; }
-@container (min-width: 270px) {
-  .investment-chart-layout { grid-template-columns: minmax(110px, 0.9fr) minmax(120px, 1.1fr); justify-items: stretch; gap: 12px; }
-}
-@container (min-width: 420px) {
-  .investment-chart-layout { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); justify-items: stretch; gap: 14px 22px; }
-  .investment-chart-legend { width: auto; }
-}
+.allocation-donut { position: relative; width: 100%; max-width: 220px; aspect-ratio: 1; }
+.allocation-donut-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.allocation-donut-slice { cursor: pointer; opacity: 0.85; transition: opacity 180ms ease, stroke-width 180ms ease, filter 180ms ease; }
+.allocation-donut-slice:hover, .allocation-donut-slice:focus-visible, .allocation-donut-slice.is-highlighted { opacity: 1; stroke-width: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.24)); outline: none; }
+.allocation-donut-slice:focus-visible { stroke: var(--text); }
+.allocation-donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; text-align: center; }
+.allocation-donut-center span { max-width: 82%; overflow: hidden; color: var(--muted); font-size: 0.6875rem; text-overflow: ellipsis; white-space: nowrap; }
+.allocation-donut-center b { max-width: 78%; font-size: clamp(0.8rem, 2.5vw, 1rem); overflow-wrap: anywhere; }
+.allocation-chart-legend { display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; }
+.allocation-legend-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 9px; text-align: left; transition: background 160ms ease; }
+.allocation-legend-item:hover, .allocation-legend-item:focus-visible, .allocation-legend-item.is-highlighted { background: color-mix(in srgb, var(--allocation-color) 12%, transparent); outline: none; }
+.allocation-legend-item:focus-visible { box-shadow: inset 0 0 0 1px var(--allocation-color); }
+.allocation-legend-item i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--allocation-color); }
+.allocation-legend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+.allocation-legend-share { font-size: 0.8125rem; white-space: nowrap; }
 @keyframes allocation-enter { from { opacity: 0.5; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .metric-card { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 16px; }
 .metric-copy { min-width: 0; flex: 1; }
@@ -214,17 +203,14 @@ main.wide { max-width: 1120px; }
 .row .ico { width: 40px; height: 40px; }
 
 .alloc { width: 100%; min-width: 0; container-type: inline-size; }
-.portfolio-allocation-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; min-width: 0; animation: allocation-enter 220ms ease-out; }
-.portfolio-allocation-layout .investment-donut { width: 100%; max-width: 270px; }
-.portfolio-allocation-layout .investment-chart-legend { width: 100%; max-height: none; overflow: visible; }
+.allocation-chart-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; min-width: 0; animation: allocation-enter 220ms ease-out; }
+.allocation-chart-layout .allocation-donut { width: 100%; max-width: 270px; }
+.allocation-chart-layout .allocation-chart-legend { width: 100%; }
 @container (max-width: 340px) {
-  .portfolio-allocation-layout { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
-  .portfolio-allocation-layout .investment-donut { max-width: 240px; }
+  .allocation-chart-layout { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
+  .allocation-chart-layout .allocation-donut { max-width: 240px; }
+  .allocation-chart-layout .allocation-chart-legend { max-height: none; overflow: visible; }
 }
-.legend-list { list-style: none; padding: 0; margin: 0; flex: 1; display: flex; flex-direction: column; gap: 10px; font-size: 0.8125rem; }
-.legend-list li { display: flex; align-items: center; gap: 8px; }
-.legend-list i { width: 9px; height: 9px; border-radius: 50%; }
-
 .empty { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 22px; }
 .empty h2 { font-size: 1.25rem; }
 .empty-ico { font-size: 2.6rem; background: var(--aurora); -webkit-background-clip: text; background-clip: text; color: transparent; line-height: 1; }

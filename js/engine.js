@@ -81,26 +81,6 @@ export function assetTypesHeldAt(assets, txs, date) {
     .map((asset) => asset.cls))];
 }
 
-export function assetInvestmentAllocation(assets, txs) {
-  const totals = new Map(assets
-    .filter((asset) => asset.isActive !== false)
-    .map((asset) => [
-      asset.id,
-      { assetId: asset.id, name: asset.name, bought: 0, netInvested: 0 },
-    ]));
-  for (const transaction of txs) {
-    const asset = totals.get(transaction.assetId);
-    if (!asset) continue;
-    if (transaction.kind === 'buy') {
-      asset.bought += transaction.amount;
-      asset.netInvested += transaction.amount;
-    } else if (transaction.kind === 'sell') {
-      asset.netInvested -= transaction.amount;
-    }
-  }
-  return [...totals.values()].sort((left, right) => right.bought - left.bought);
-}
-
 export function xirr(cashFlows) {
   const flows = cashFlows
     .filter((flow) => Number.isFinite(flow.amount) && flow.amount !== 0 && typeof flow.date === 'string')

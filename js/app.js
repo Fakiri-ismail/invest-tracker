@@ -1,6 +1,6 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetInvestmentAllocation, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
-import { lineChart, donut, bars, monthlyBars } from './charts.js';
+import { lineChart, donut, interactiveDonut, bars, monthlyBars } from './charts.js';
 import * as store from './store.js';
 import * as neon from './neon.js';
 
@@ -16,10 +16,12 @@ const ui = {
   activityTo: '',
   search: '',
   breakdownFilter: 'etf',
+  investmentAsset: null,
 };
 
 let F = makeFormatters(store.get().settings.currency);
 let deferredInstall = null;
+let overviewInvestmentAllocation = { items: [], total: 0 };
 
 // ---- Small view helpers -----------------------------------------------------
 
@@ -51,6 +53,10 @@ const ALLOCATION_COLORS = {
   crypto: '#8A63C7',
 };
 const CUSTOM_ALLOCATION_COLORS = ['#D96B4B', '#28A598', '#C85584', '#82963A'];
+const ASSET_ALLOCATION_COLORS = [
+  '#18864B', '#E5AE24', '#3478C7', '#8A63C7', '#D96B4B',
+  '#28A598', '#C85584', '#82963A', '#5575A8', '#C0782D',
+];
 
 function assetTypes(assets) {
   const present = new Set(assets.map((asset) => asset.cls).filter(Boolean));
@@ -172,11 +178,23 @@ function renderOverview(p) {
   const alloc = p.allocation();
   const sortedAlloc = [...alloc].sort((a, b) => b.share - a.share);
   const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
-  const breakdownFilterTypes = [...new Set(['etf', ...breakdown.rows.map((row) => row.type)])];
+  const breakdownFilterTypes = [...new Set(['etf', ...assetTypes(assets)])];
   if (!breakdownFilterTypes.includes(ui.breakdownFilter)) {
     ui.breakdownFilter = 'etf';
   }
   const visibleBreakdownRows = breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
+  const visibleAssets = assets.filter((asset) => asset.cls === ui.breakdownFilter);
+  const assetColorById = new Map(assets.map((asset, index) =>
+    [asset.id, ASSET_ALLOCATION_COLORS[index % ASSET_ALLOCATION_COLORS.length]]));
+  const investments = assetInvestmentAllocation(visibleAssets, p.txs);
+  const investmentTotal = investments.reduce((sum, asset) => sum + asset.bought, 0);
+  overviewInvestmentAllocation = {
+    total: investmentTotal,
+    items: investments.map((asset) => ({
+      ...asset,
+      color: assetColorById.get(asset.assetId),
+    })),
+  };
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -274,15 +292,13 @@ function renderOverview(p) {
         }).join('')}
       </div>
       ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
-      <div class="asset-summary-total">
-        <div class="asset-summary-total-heading">Portfolio totals</div>
-        ${[
-          ['Total Bought', breakdown.total.bought],
-          ['Total Sold', breakdown.total.sold],
-          ['ROI (€)', breakdown.total.roiEur === null ? 'N/A' : F.signed(breakdown.total.roiEur)],
-          ['ROI (%)', breakdown.total.roi === null ? 'N/A' : F.pctSigned(breakdown.total.roi)],
-        ].map(([label, value]) => `<div><span class="muted small">${label}</span><b class="num">${['ROI (€)', 'ROI (%)'].includes(label) ? value : F.money(value)}</b></div>`).join('')}
-      </div>` : '<p class="muted small">No investment transactions yet.</p>'}
+      ` : '<p class="muted small">No investment transactions yet.</p>'}
+      <div class="asset-investment-allocation">
+        <div class="asset-investment-heading">
+          <div><h4>Invested capital allocation</h4><div class="muted small">Based on purchase transactions</div></div>
+        </div>
+        <div id="investment-allocation-chart" class="chart"></div>
+      </div>
   </section>
   </div>
 
@@ -568,6 +584,16 @@ function drawCharts(p) {
         label.textContent = pt ? F.date(new Date(pt.t)) : 'Total portfolio';
         value.textContent = F.money(pt ? pt.v : s.value);
       },
+    });
+  }
+  const investmentChart = $('#investment-allocation-chart');
+  if (investmentChart) {
+    interactiveDonut(investmentChart, overviewInvestmentAllocation.items, {
+      total: overviewInvestmentAllocation.total,
+      selectedId: ui.investmentAsset,
+      fmtMoney: F.money,
+      fmtPercent: F.pct,
+      onSelect: (assetId) => { ui.investmentAsset = assetId; },
     });
   }
   const monthlyReturn = $('#monthly-return-chart');

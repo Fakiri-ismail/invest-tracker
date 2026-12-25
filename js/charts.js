@@ -133,6 +133,125 @@ export function donut(slices, size = 132) {
     <g transform="rotate(-90 60 60)">${arcs}</g></svg>`;
 }
 
+/** Interactive donut with a legend and selected-slice details. */
+export function interactiveDonut(el, items, {
+  total,
+  selectedId,
+  fmtMoney,
+  fmtPercent,
+  emptyText = 'No purchase transactions available.',
+  onSelect = () => {},
+} = {}) {
+  if (!items.length || total <= 0) {
+    el.innerHTML = `<div class="chart-empty">${escapeSvg(emptyText)}</div>`;
+    return;
+  }
+
+  const size = 220, center = size / 2, radius = 78, stroke = 24;
+  const gap = items.filter((item) => item.bought > 0).length > 1 ? 0.8 : 0;
+  let offset = 0;
+  const arcs = items.map((item, index) => {
+    const share = item.bought / total;
+    if (share <= 0) return '';
+    const length = share * 100;
+    const arc = `<circle class="investment-donut-slice" data-allocation-index="${index}"
+      cx="${center}" cy="${center}" r="${radius}" pathLength="100" fill="none"
+      stroke="${escapeSvg(item.color)}" stroke-width="${stroke}"
+      stroke-dasharray="${Math.max(length - gap, 0.2)} 100" stroke-dashoffset="${-offset}"
+      transform="rotate(-90 ${center} ${center})" tabindex="0" role="button" aria-pressed="false"
+      aria-label="${escapeSvg(`${item.name}: ${fmtMoney(item.bought)}, ${fmtPercent(share)}`)}">
+      <title>${escapeSvg(`${item.name}: ${fmtMoney(item.bought)} · ${fmtPercent(share)}`)}</title>
+    </circle>`;
+    offset += length;
+    return arc;
+  }).join('');
+  const selectedIndex = items.findIndex((item) => item.assetId === selectedId);
+  const legend = items.map((item, index) => {
+    const share = item.bought / total;
+    return `<button type="button" class="investment-legend-item" data-allocation-index="${index}"
+      aria-pressed="false" style="--allocation-color:${escapeSvg(item.color)}">
+      <i aria-hidden="true"></i><span class="investment-legend-name">${escapeSvg(item.name)}</span>
+      <b class="investment-legend-share num">${escapeSvg(fmtPercent(share))}</b>
+    </button>`;
+  }).join('');
+
+  el.innerHTML = `<div class="investment-chart-layout">
+    <div class="investment-donut">
+      <svg class="investment-donut-svg" viewBox="0 0 ${size} ${size}" role="group" aria-label="Investment allocation by asset">
+        ${arcs}
+      </svg>
+      <div class="investment-donut-center" aria-live="polite">
+        <span class="investment-center-label">Total invested</span>
+        <b class="investment-center-value num">${escapeSvg(fmtMoney(total))}</b>
+      </div>
+    </div>
+    <div class="investment-chart-legend">${legend}</div>
+  </div>`;
+
+  const selectable = [...el.querySelectorAll('[data-allocation-index]')];
+  const centerLabel = el.querySelector('.investment-center-label');
+  const centerValue = el.querySelector('.investment-center-value');
+  const selected = { index: selectedIndex };
+  const showNetInvested = (index) => {
+    if (index < 0) {
+      centerLabel.textContent = 'Total invested';
+      centerLabel.removeAttribute('title');
+      centerValue.textContent = fmtMoney(total);
+      return;
+    }
+    const item = items[index];
+    centerLabel.textContent = 'Net invested';
+    centerLabel.removeAttribute('title');
+    centerValue.textContent = fmtMoney(item.netInvested);
+  };
+  const setHighlight = (index) => {
+    selectable.forEach((element) => {
+      const active = Number(element.dataset.allocationIndex) === index;
+      element.classList.toggle('is-highlighted', active);
+    });
+  };
+  const setSelection = (index) => {
+    selected.index = index;
+    selectable.forEach((element) => {
+      const active = Number(element.dataset.allocationIndex) === index;
+      element.setAttribute('aria-pressed', String(active));
+    });
+    setHighlight(index);
+    showNetInvested(index);
+    onSelect(items[index].assetId);
+  };
+  showNetInvested(selected.index);
+  selectable.forEach((element) => {
+    const active = Number(element.dataset.allocationIndex) === selected.index;
+    element.setAttribute('aria-pressed', String(active));
+  });
+  setHighlight(selected.index);
+
+  selectable.forEach((element) => {
+    const index = Number(element.dataset.allocationIndex);
+    element.addEventListener('pointerenter', () => {
+      setHighlight(index);
+    });
+    element.addEventListener('pointerleave', () => {
+      setHighlight(selected.index);
+    });
+    element.addEventListener('focus', () => {
+      setHighlight(index);
+    });
+    element.addEventListener('blur', () => {
+      setHighlight(selected.index);
+    });
+    element.addEventListener('click', () => setSelection(index));
+    element.addEventListener('keydown', (event) => {
+      if (element.classList.contains('investment-donut-slice') &&
+        (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        setSelection(index);
+      }
+    });
+  });
+}
+
 /** Vertical bars for monthly values: items [{label, v}] */
 export function bars(el, items, { height = 160, fmtY = String, ariaLabel = 'Monthly values' } = {}) {
   const W = Math.max(el.clientWidth || 340, 200);

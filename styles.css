@@ -213,12 +213,14 @@ main.wide { max-width: 1120px; }
 .row.tx:active { opacity: 0.6; }
 .row .ico { width: 40px; height: 40px; }
 
-.alloc { display: flex; align-items: center; gap: 18px; }
-.alloc svg { flex: none; }
-.portfolio-allocation-layout { display: flex; align-items: center; gap: 18px; min-width: 0; animation: allocation-enter 220ms ease-out; }
-.portfolio-allocation-layout .investment-donut { flex: none; width: 132px; max-width: 132px; }
-.portfolio-allocation-layout .investment-chart-legend { max-height: 220px; }
-.portfolio-allocation-layout .investment-legend-item { padding: 4px 6px; }
+.alloc { width: 100%; min-width: 0; container-type: inline-size; }
+.portfolio-allocation-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 16px; width: 100%; min-width: 0; animation: allocation-enter 220ms ease-out; }
+.portfolio-allocation-layout .investment-donut { width: 100%; max-width: 270px; }
+.portfolio-allocation-layout .investment-chart-legend { width: 100%; max-height: none; overflow: visible; }
+@container (max-width: 340px) {
+  .portfolio-allocation-layout { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
+  .portfolio-allocation-layout .investment-donut { max-width: 240px; }
+}
 .legend-list { list-style: none; padding: 0; margin: 0; flex: 1; display: flex; flex-direction: column; gap: 10px; font-size: 0.8125rem; }
 .legend-list li { display: flex; align-items: center; gap: 8px; }
 .legend-list i { width: 9px; height: 9px; border-radius: 50%; }

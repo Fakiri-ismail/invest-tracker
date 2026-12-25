@@ -82,10 +82,12 @@ export function assetTypesHeldAt(assets, txs, date) {
 }
 
 export function assetInvestmentAllocation(assets, txs) {
-  const totals = new Map(assets.map((asset) => [
-    asset.id,
-    { assetId: asset.id, name: asset.name, bought: 0, netInvested: 0 },
-  ]));
+  const totals = new Map(assets
+    .filter((asset) => asset.isActive !== false)
+    .map((asset) => [
+      asset.id,
+      { assetId: asset.id, name: asset.name, bought: 0, netInvested: 0 },
+    ]));
   for (const transaction of txs) {
     const asset = totals.get(transaction.assetId);
     if (!asset) continue;
@@ -96,7 +98,7 @@ export function assetInvestmentAllocation(assets, txs) {
       asset.netInvested -= transaction.amount;
     }
   }
-  return [...totals.values()];
+  return [...totals.values()].sort((left, right) => right.bought - left.bought);
 }
 
 export function xirr(cashFlows) {

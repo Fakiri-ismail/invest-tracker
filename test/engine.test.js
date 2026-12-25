@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Portfolio, assetInvestmentAllocation, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
 
-test('asset investment allocation uses purchase amounts and nets sales for selected assets', () => {
+test('asset investment allocation excludes inactive assets, sorts purchases, and nets sales', () => {
   const assets = [
-    { id: 'fund', name: 'Global Fund', cls: 'etf' },
-    { id: 'share', name: 'Example Inc.', cls: 'stocks' },
     { id: 'empty', name: 'New Asset', cls: 'etf' },
+    { id: 'share', name: 'Example Inc.', cls: 'stocks' },
+    { id: 'inactive', name: 'Inactive Asset', cls: 'etf', isActive: false },
+    { id: 'fund', name: 'Global Fund', cls: 'etf' },
   ];
   const txs = [
     { id: 'fund-buy-1', assetId: 'fund', kind: 'buy', amount: 120, fees: 5, date: '2025-01-01' },
     { id: 'fund-buy-2', assetId: 'fund', kind: 'buy', amount: 30, fees: 1, date: '2025-02-01' },
     { id: 'fund-sell', assetId: 'fund', kind: 'sell', amount: 80, fees: 2, date: '2025-03-01' },
     { id: 'share-buy', assetId: 'share', kind: 'buy', amount: 50, fees: 3, date: '2025-01-01' },
+    { id: 'inactive-buy', assetId: 'inactive', kind: 'buy', amount: 900, fees: 0, date: '2025-01-01' },
     { id: 'orphan-buy', assetId: 'removed', kind: 'buy', amount: 900, fees: 0, date: '2025-01-01' },
   ];
 

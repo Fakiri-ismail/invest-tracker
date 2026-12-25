@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever you change any file below so users get the update.
-const VERSION = 'investtrack-v45';
+const VERSION = 'investtrack-v46';
 const ASSETS = [
   './',
   './index.html',

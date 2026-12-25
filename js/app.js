@@ -1,4 +1,4 @@
-import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
+import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay, monthlyCashFlow } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
 import { lineChart, interactiveDonut, bars, monthlyBars } from './charts.js';
 import * as store from './store.js';
@@ -14,6 +14,8 @@ const ui = {
   filter: 'all',
   activityFrom: '',
   activityTo: '',
+  cashFlowFrom: '',
+  cashFlowTo: '',
   search: '',
   breakdownFilter: 'etf',
   portfolioAsset: null,
@@ -90,28 +92,6 @@ function monthlyReturnItems(p, months = 12) {
       v: p.summary(monthEnd).totalGain - p.summary(previousEnd).totalGain,
     };
   });
-}
-
-function monthlyCashFlowItems(cashTxs, months = 12) {
-  const now = new Date();
-  const buckets = new Map();
-  for (let index = months - 1; index >= 0; index -= 1) {
-    const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
-    const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-    buckets.set(key, {
-      label: F.monthNarrow(month),
-      monthLabel: F.month(month),
-      deposits: 0,
-      withdrawals: 0,
-    });
-  }
-  for (const transaction of cashTxs) {
-    const bucket = buckets.get(transaction.date.slice(0, 7));
-    if (!bucket) continue;
-    if (transaction.kind === 'deposit') bucket.deposits += transaction.amount;
-    else bucket.withdrawals += transaction.amount;
-  }
-  return [...buckets.values()];
 }
 
 function valuationFreshnessNote(p) {
@@ -413,13 +393,15 @@ function renderAnalytics(p) {
     </section>
 
     <section class="card">
-      <div class="head"><div><h3>Monthly Cash Flow</h3><div class="muted small">Cash deposits and withdrawals</div></div><span class="muted small">12 months</span></div>
+      <div class="head"><div><h3>Monthly Cash Flow</h3><div class="muted small">Cash deposits and withdrawals</div></div><span id="cash-flow-period" class="muted small">Last 12 months</span></div>
+      <div class="activity-date-filter cash-flow-date-filter">
+        <input class="field" type="date" id="cash-flow-from" aria-label="Cash flow start date" max="${isoDay()}" value="${esc(ui.cashFlowFrom)}" />
+        <span class="activity-date-to">To</span>
+        <input class="field" type="date" id="cash-flow-to" aria-label="Cash flow end date" max="${isoDay()}" value="${esc(ui.cashFlowTo)}" />
+        <button class="btn activity-date-clear" type="button" data-clear-cash-flow-dates ${ui.cashFlowFrom || ui.cashFlowTo ? '' : 'disabled'}>Clear</button>
+      </div>
+      <div class="muted small cash-flow-filter-hint">Select one date or set both ends of a date range.</div>
       <div id="cash-flow-chart" class="chart"></div>
-    </section>
-
-    <section class="card">
-      <div class="head"><div><h3>Monthly Investment Flows</h3><div class="muted small">Buys and sells</div></div><span class="muted small">12 months</span></div>
-      <div id="flow-chart" class="chart"></div>
     </section>
   </div>`;
 }
@@ -587,35 +569,46 @@ function drawCharts(p) {
       ariaLabel: 'Monthly change in cumulative investment gain',
     });
   }
-  const flow = $('#flow-chart');
-  if (flow) {
-    monthlyBars(flow, p.monthlyFlows().map((month) => ({
-      label: F.monthNarrow(month.month),
-      monthLabel: F.month(month.month),
-      series: [{ key: 'net', label: 'Net buys / sells', value: month.net }],
-    })), {
-      fmtY: F.compact,
-      fmtValue: F.money,
-      ariaLabel: 'Monthly investment cash flows from buys and sells',
-    });
-  }
+  drawCashFlowChart(p.cashTxs);
+}
+
+function drawCashFlowChart(cashTxs) {
   const cashFlow = $('#cash-flow-chart');
-  if (cashFlow) {
-    monthlyBars(cashFlow, monthlyCashFlowItems(p.cashTxs).map((month) => ({
-      label: month.label,
-      monthLabel: month.monthLabel,
-      series: [
-        { key: 'deposits', label: 'Deposits', value: month.deposits },
-        { key: 'withdrawals', label: 'Withdrawals', value: month.withdrawals, color: 'negative' },
-      ],
-    })), {
-      fmtY: F.compact,
-      fmtValue: F.money,
-      ariaLabel: 'Monthly cash deposits and withdrawals',
-      emptyText: 'No cash activity in this period',
-      emptyWhenZero: true,
-    });
+  if (!cashFlow) return;
+  const months = monthlyCashFlow(cashTxs, {
+    from: ui.cashFlowFrom,
+    to: ui.cashFlowTo,
+  });
+  const invalidRange = ui.cashFlowFrom && ui.cashFlowTo && ui.cashFlowFrom > ui.cashFlowTo;
+  const singleDay = (ui.cashFlowFrom || ui.cashFlowTo) &&
+    (!ui.cashFlowFrom || !ui.cashFlowTo || ui.cashFlowFrom === ui.cashFlowTo);
+  const period = $('#cash-flow-period');
+  if (period) {
+    period.textContent = invalidRange ? 'Invalid date range'
+      : !ui.cashFlowFrom && !ui.cashFlowTo ? 'Last 12 months'
+        : singleDay ? '1 day'
+          : `${months.length} month${months.length === 1 ? '' : 's'}`;
   }
+  const hasActivity = months.some((month) => month.hasActivity);
+  monthlyBars(cashFlow, (invalidRange ? [] : months).map((month) => ({
+    label: F.monthNarrow(month.month),
+    monthLabel: F.month(month.month),
+    seriesSlots: 2,
+    series: [
+      { key: 'deposits', label: 'Deposits', value: month.deposits },
+      ...(month.withdrawals === null ? [] : [
+        { key: 'withdrawals', label: 'Withdrawals', value: month.withdrawals, color: 'negative' },
+      ]),
+    ],
+  })), {
+    fmtY: F.compact,
+    fmtValue: F.money,
+    ariaLabel: 'Monthly cash deposits and withdrawals',
+    emptyText: invalidRange
+      ? 'Start date must be on or before end date.'
+      : 'No cash activity in this period',
+    emptyWhenZero: !hasActivity,
+  });
 }
 
 // ---- Transaction sheet ------------------------------------------------------
@@ -1167,6 +1160,16 @@ document.addEventListener('click', async (e) => {
     refreshActivityList();
     return;
   }
+  const clearCashFlowDates = t.closest('[data-clear-cash-flow-dates]');
+  if (clearCashFlowDates) {
+    ui.cashFlowFrom = '';
+    ui.cashFlowTo = '';
+    $('#cash-flow-from').value = '';
+    $('#cash-flow-to').value = '';
+    clearCashFlowDates.disabled = true;
+    drawCashFlowChart(store.get().cashTxs);
+    return;
+  }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
   const breakdownFilter = t.closest('[data-breakdown-filter]');
@@ -1252,6 +1255,13 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'activity-from' || e.target.id === 'activity-to') {
     updateActivityDateFilter(e.target);
+    return;
+  }
+  if (e.target.id === 'cash-flow-from' || e.target.id === 'cash-flow-to') {
+    ui.cashFlowFrom = $('#cash-flow-from').value;
+    ui.cashFlowTo = $('#cash-flow-to').value;
+    $('[data-clear-cash-flow-dates]').disabled = !ui.cashFlowFrom && !ui.cashFlowTo;
+    drawCashFlowChart(store.get().cashTxs);
     return;
   }
   if (e.target.id === 'import-file') {

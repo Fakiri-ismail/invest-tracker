@@ -1,6 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, xirr } from '../js/engine.js';
+import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, monthlyCashFlow, xirr } from '../js/engine.js';
+
+test('monthly cash flow filters dates, excludes null withdrawals, and preserves explicit zero', () => {
+  const transactions = [
+    { kind: 'deposit', amount: 50, date: '2025-06-14' },
+    { kind: 'deposit', amount: 100, date: '2025-06-15' },
+    { kind: 'withdraw', amount: null, date: '2025-06-20' },
+    { kind: 'withdraw', amount: 0, date: '2025-06-21' },
+    { kind: 'withdraw', amount: 40, date: '2025-07-10' },
+    { kind: 'deposit', amount: 75, date: '2025-07-11' },
+  ];
+  const months = monthlyCashFlow(transactions, {
+    from: '2025-06-15',
+    to: '2025-07-10',
+    now: new Date('2025-07-15T12:00:00'),
+  });
+
+  assert.deepEqual(months.map(({ month, deposits, withdrawals, hasActivity }) => ({
+    month: `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`,
+    deposits,
+    withdrawals,
+    hasActivity,
+  })), [
+    { month: '2025-06', deposits: 100, withdrawals: 0, hasActivity: true },
+    { month: '2025-07', deposits: 0, withdrawals: 40, hasActivity: true },
+  ]);
+});
+
+test('monthly cash flow defaults to 12 months and treats equal filter dates as a single day', () => {
+  const transactions = [
+    { kind: 'withdraw', amount: null, date: '2026-01-10' },
+    { kind: 'withdraw', amount: 25, date: '2026-12-25' },
+  ];
+  const now = new Date('2026-12-25T12:00:00');
+  const defaultRange = monthlyCashFlow(transactions, { now });
+  const singleFrom = monthlyCashFlow(transactions, { from: '2026-12-25', now });
+  const singleTo = monthlyCashFlow(transactions, { to: '2026-12-25', now });
+  const nullOnly = monthlyCashFlow(transactions.slice(0, 1), {
+    from: '2026-01-10',
+    to: '2026-01-10',
+    now,
+  });
+  const zeroOnly = monthlyCashFlow([
+    { kind: 'withdraw', amount: 0, date: '2026-01-10' },
+  ], {
+    from: '2026-01-10',
+    to: '2026-01-10',
+    now,
+  });
+
+  assert.equal(defaultRange.length, 12);
+  assert.equal(defaultRange[0].month.getMonth(), 0);
+  assert.equal(singleFrom.length, 1);
+  assert.equal(singleTo.length, 1);
+  assert.equal(singleFrom[0].withdrawals, 25);
+  assert.equal(singleTo[0].withdrawals, 25);
+  assert.equal(nullOnly[0].withdrawals, null);
+  assert.equal(nullOnly[0].hasActivity, false);
+  assert.equal(zeroOnly[0].withdrawals, 0);
+  assert.equal(zeroOnly[0].hasActivity, true);
+  assert.deepEqual(monthlyCashFlow(transactions, { from: '2026-12-26', to: '2026-12-25', now }), []);
+});
 
 test('overview asset breakdown separates buy amounts, sale amounts, sell fees, and sold-out value', () => {
   const assets = [

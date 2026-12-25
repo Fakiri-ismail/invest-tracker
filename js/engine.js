@@ -45,6 +45,47 @@ export function cashFlow(t) {
   return 0;
 }
 
+export function monthlyCashFlow(cashTxs, { from = '', to = '', now = new Date() } = {}) {
+  const today = isoDay(now);
+  const startFilter = from || to;
+  const endDate = to || from || today;
+  const endMonthIndex = monthIndex(endDate);
+  const startMonthIndex = startFilter ? monthIndex(startFilter) : endMonthIndex - 11;
+  const startDate = startFilter || isoDay(monthStart(startMonthIndex));
+  if (startDate > endDate) return [];
+
+  const buckets = new Map();
+  for (let index = startMonthIndex; index <= endMonthIndex; index += 1) {
+    const month = monthStart(index);
+    const key = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+    buckets.set(key, { month, deposits: 0, withdrawals: null, hasActivity: false });
+  }
+
+  for (const transaction of cashTxs) {
+    if (transaction.date < startDate || transaction.date > endDate ||
+      !Number.isFinite(transaction.amount)) continue;
+    const bucket = buckets.get(transaction.date.slice(0, 7));
+    if (!bucket) continue;
+    if (transaction.kind === 'deposit') {
+      bucket.deposits += transaction.amount;
+      bucket.hasActivity = true;
+    } else if (transaction.kind === 'withdraw') {
+      bucket.withdrawals = (bucket.withdrawals ?? 0) + transaction.amount;
+      bucket.hasActivity = true;
+    }
+  }
+  return [...buckets.values()];
+}
+
+function monthIndex(date) {
+  const [year, month] = date.slice(0, 7).split('-').map(Number);
+  return year * 12 + month - 1;
+}
+
+function monthStart(index) {
+  return new Date(Math.floor(index / 12), index % 12, 1);
+}
+
 export function cashLedgerValid(cashTxs, txs, throughDate) {
   const changes = new Map();
   const addChange = (date, amount) => {
@@ -390,21 +431,5 @@ export class Portfolio {
     return this.holdings().map(({ asset, s }) => ({
       cls: asset.cls, value: s.value, ret: s.ret, hasValuation: s.hasValuation,
     }));
-  }
-
-  /** Net money moved into the portfolio per month (buys +, sells −). */
-  monthlyFlows(months = 12) {
-    const now = new Date();
-    const buckets = new Map();
-    for (let i = months - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      buckets.set(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, { month: d, net: 0 });
-    }
-    for (const t of this.txs) {
-      const b = buckets.get(t.date.slice(0, 7));
-      if (!b) continue;
-      b.net -= cashFlow(t);
-    }
-    return [...buckets.values()];
   }
 }

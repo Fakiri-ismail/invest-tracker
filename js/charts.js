@@ -280,7 +280,7 @@ function attachMonthlySelection(el, svg, items, fmtValue) {
     const item = items[index];
     const series = item?.series.find((entry) => entry.key === seriesKey);
     if (!series) return;
-    monthlySelections.set(chartId, { index, seriesKey });
+    monthlySelections.set(chartId, { monthLabel: item.monthLabel, seriesKey });
     svg.querySelectorAll('.monthly-bar').forEach((bar) => {
       const selected = Number(bar.dataset.monthIndex) === index && bar.dataset.seriesKey === seriesKey;
       bar.classList.toggle('selected', selected);
@@ -336,10 +336,15 @@ function attachMonthlySelection(el, svg, items, fmtValue) {
     }
   });
   const saved = monthlySelections.get(chartId);
-  if (saved) selectBar(saved.index, saved.seriesKey);
+  if (saved) {
+    const index = items.findIndex((item) =>
+      item.monthLabel === saved.monthLabel && item.series.some((series) => series.key === saved.seriesKey));
+    if (index < 0) monthlySelections.delete(chartId);
+    else selectBar(index, saved.seriesKey);
+  }
 }
 
-/** Consistent interactive monthly histogram: items [{label, monthLabel, series: [{key, label, value, color?}]}] */
+/** Interactive monthly histogram: items [{label, monthLabel, series, seriesSlots?}] */
 export function monthlyBars(el, items, {
   height = 160,
   fmtY = String,
@@ -377,9 +382,10 @@ export function monthlyBars(el, items, {
   }
   items.forEach((item, index) => {
     const center = padL + index * groupWidth + groupWidth / 2;
-    const barWidth = groupWidth * (item.series.length === 1 ? 0.64 : 0.3);
-    const gap = item.series.length > 1 ? 2 : 0;
-    const fullWidth = item.series.length * barWidth + (item.series.length - 1) * gap;
+    const seriesSlots = item.seriesSlots ?? item.series.length;
+    const barWidth = groupWidth * (seriesSlots === 1 ? 0.64 : 0.3);
+    const gap = seriesSlots > 1 ? 2 : 0;
+    const fullWidth = seriesSlots * barWidth + (seriesSlots - 1) * gap;
     const startX = center - fullWidth / 2;
     item.series.forEach((series, seriesIndex) => {
       const x = startX + seriesIndex * (barWidth + gap);

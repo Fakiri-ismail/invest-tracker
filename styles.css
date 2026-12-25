@@ -102,6 +102,8 @@ main.wide { max-width: 1120px; }
 .hero::before { width: 220px; height: 220px; right: -60px; top: -90px; background: rgba(139, 124, 255, 0.38); }
 .hero::after { width: 200px; height: 200px; left: -80px; bottom: 20px; background: rgba(94, 234, 212, 0.16); }
 .hero-v { font: 800 2.4rem/1.15 ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", sans-serif; letter-spacing: -0.02em; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+.wallet-value-date { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: -4px 0 8px; }
+.wallet-value-date b { color: var(--text); font-weight: 600; }
 .chip { display: inline-block; font-size: 0.8125rem; font-weight: 600; padding: 6px 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); }
 .chip.pos { background: rgba(52, 211, 153, 0.15); }
 .chip.neg { background: rgba(251, 113, 133, 0.15); }

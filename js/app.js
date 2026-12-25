@@ -167,6 +167,7 @@ function renderOverview(p) {
       <button class="btn primary" data-act="add">+ Add a transaction</button>
     </div>`;
   }
+  const latestValuation = p.valuations.at(-1);
   const s = p.summary();
   const alloc = p.allocation();
   const sortedAlloc = [...alloc].sort((a, b) => b.share - a.share);
@@ -206,6 +207,10 @@ function renderOverview(p) {
       <div>
         <div class="muted" id="hero-label">Total portfolio</div>
         <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
+        <div class="wallet-value-date muted small">
+          <span>Last Wallet Value Date</span>
+          <b>${latestValuation ? F.date(latestValuation.date) : 'No wallet value recorded'}</b>
+        </div>
       </div>
       <div class="portfolio-chips">
         <div class="chip ${gainClass(s.totalGain)}">Return ${F.signed(s.totalGain)}   (${F.pctSigned(s.ret)})</div>

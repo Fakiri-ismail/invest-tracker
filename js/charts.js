@@ -139,19 +139,26 @@ export function interactiveDonut(el, items, {
   selectedId,
   fmtMoney,
   fmtPercent,
+  getValue = (item) => item.bought,
+  getShare,
+  totalLabel = 'Total invested',
+  showItemName = false,
+  chartLabel = 'Investment allocation by asset',
+  layoutClass = 'investment-chart-layout',
   emptyText = 'No purchase transactions available.',
   onSelect = () => {},
 } = {}) {
-  if (!items.length || total <= 0) {
+  if (!items.length || (!getShare && total <= 0)) {
     el.innerHTML = `<div class="chart-empty">${escapeSvg(emptyText)}</div>`;
     return;
   }
 
+  const shareOf = getShare || ((item) => getValue(item) / total);
   const size = 220, center = size / 2, radius = 78, stroke = 24;
-  const gap = items.filter((item) => item.bought > 0).length > 1 ? 0.8 : 0;
+  const gap = items.filter((item) => shareOf(item) > 0).length > 1 ? 0.8 : 0;
   let offset = 0;
   const arcs = items.map((item, index) => {
-    const share = item.bought / total;
+    const share = shareOf(item);
     if (share <= 0) return '';
     const length = share * 100;
     const arc = `<circle class="investment-donut-slice" data-allocation-index="${index}"
@@ -159,15 +166,15 @@ export function interactiveDonut(el, items, {
       stroke="${escapeSvg(item.color)}" stroke-width="${stroke}"
       stroke-dasharray="${Math.max(length - gap, 0.2)} 100" stroke-dashoffset="${-offset}"
       transform="rotate(-90 ${center} ${center})" tabindex="0" role="button" aria-pressed="false"
-      aria-label="${escapeSvg(`${item.name}: ${fmtMoney(item.bought)}, ${fmtPercent(share)}`)}">
-      <title>${escapeSvg(`${item.name}: ${fmtMoney(item.bought)} · ${fmtPercent(share)}`)}</title>
+      aria-label="${escapeSvg(`${item.name}: ${fmtMoney(getValue(item))}, ${fmtPercent(share)}`)}">
+      <title>${escapeSvg(`${item.name}: ${fmtMoney(getValue(item))} · ${fmtPercent(share)}`)}</title>
     </circle>`;
     offset += length;
     return arc;
   }).join('');
   const selectedIndex = items.findIndex((item) => item.assetId === selectedId);
   const legend = items.map((item, index) => {
-    const share = item.bought / total;
+    const share = shareOf(item);
     return `<button type="button" class="investment-legend-item" data-allocation-index="${index}"
       aria-pressed="false" style="--allocation-color:${escapeSvg(item.color)}">
       <i aria-hidden="true"></i><span class="investment-legend-name">${escapeSvg(item.name)}</span>
@@ -175,13 +182,13 @@ export function interactiveDonut(el, items, {
     </button>`;
   }).join('');
 
-  el.innerHTML = `<div class="investment-chart-layout">
+  el.innerHTML = `<div class="${layoutClass}">
     <div class="investment-donut">
-      <svg class="investment-donut-svg" viewBox="0 0 ${size} ${size}" role="group" aria-label="Investment allocation by asset">
+      <svg class="investment-donut-svg" viewBox="0 0 ${size} ${size}" role="group" aria-label="${escapeSvg(chartLabel)}">
         ${arcs}
       </svg>
       <div class="investment-donut-center" aria-live="polite">
-        <span class="investment-center-label">Total invested</span>
+        <span class="investment-center-label">${escapeSvg(totalLabel)}</span>
         <b class="investment-center-value num">${escapeSvg(fmtMoney(total))}</b>
       </div>
     </div>
@@ -194,15 +201,15 @@ export function interactiveDonut(el, items, {
   const selected = { index: selectedIndex };
   const showNetInvested = (index) => {
     if (index < 0) {
-      centerLabel.textContent = 'Total invested';
+      centerLabel.textContent = totalLabel;
       centerLabel.removeAttribute('title');
       centerValue.textContent = fmtMoney(total);
       return;
     }
     const item = items[index];
-    centerLabel.textContent = 'Net invested';
+    centerLabel.textContent = showItemName ? item.name : 'Net invested';
     centerLabel.removeAttribute('title');
-    centerValue.textContent = fmtMoney(item.netInvested);
+    centerValue.textContent = fmtMoney(getValue(item));
   };
   const setHighlight = (index) => {
     selectable.forEach((element) => {

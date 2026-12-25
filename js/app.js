@@ -1,6 +1,6 @@
 import { CLASSES, KINDS, RANGES, Portfolio, assetInvestmentAllocation, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
-import { lineChart, donut, interactiveDonut, bars, monthlyBars } from './charts.js';
+import { lineChart, interactiveDonut, bars, monthlyBars } from './charts.js';
 import * as store from './store.js';
 import * as neon from './neon.js';
 
@@ -17,11 +17,13 @@ const ui = {
   search: '',
   breakdownFilter: 'etf',
   investmentAsset: null,
+  portfolioAsset: null,
 };
 
 let F = makeFormatters(store.get().settings.currency);
 let deferredInstall = null;
 let overviewInvestmentAllocation = { items: [], total: 0 };
+let overviewPortfolioAllocation = { items: [], total: 0 };
 
 // ---- Small view helpers -----------------------------------------------------
 
@@ -202,6 +204,16 @@ function renderOverview(p) {
     allocationColors.set(cls, ALLOCATION_COLORS[cls] ??
       CUSTOM_ALLOCATION_COLORS[customColorIndex++ % CUSTOM_ALLOCATION_COLORS.length]);
   }
+  overviewPortfolioAllocation = {
+    total: s.value,
+    items: sortedAlloc.map((item) => ({
+      assetId: item.cls,
+      name: classInfo(item.cls).title,
+      value: item.value,
+      share: item.share,
+      color: allocationColors.get(item.cls),
+    })),
+  };
   const byId = new Map(assets.map((a) => [a.id, a]));
   const breakdownActivity = new Map();
   for (const transaction of p.txs) {
@@ -245,12 +257,7 @@ function renderOverview(p) {
   <div class="overview-grid">
     <section class="card">
       <div class="head"><h3>Portfolio Allocation</h3></div>
-      ${sortedAlloc.length ? `<div class="alloc">
-        ${donut(sortedAlloc.map((a) => ({ share: a.share, color: allocationColors.get(a.cls) })))}
-        <ul class="legend-list">${sortedAlloc
-          .map((a) => `<li><i style="background:${allocationColors.get(a.cls)}"></i><span class="grow">${esc(classInfo(a.cls).title)}</span><b class="num">${F.pct(a.share)}</b></li>`)
-          .join('')}</ul>
-      </div>` : `<p class="muted small">${assets.length
+      ${sortedAlloc.length ? '<div id="portfolio-allocation-chart" class="alloc"></div>' : `<p class="muted small">${assets.length
         ? 'Record a wallet valuation for all asset types to see allocation.'
         : 'Cash is tracked separately. Add an investment to see allocation.'}</p>`}
     </section>
@@ -594,6 +601,22 @@ function drawCharts(p) {
       fmtMoney: F.money,
       fmtPercent: F.pct,
       onSelect: (assetId) => { ui.investmentAsset = assetId; },
+    });
+  }
+  const portfolioChart = $('#portfolio-allocation-chart');
+  if (portfolioChart) {
+    interactiveDonut(portfolioChart, overviewPortfolioAllocation.items, {
+      total: overviewPortfolioAllocation.total,
+      selectedId: ui.portfolioAsset,
+      fmtMoney: F.money,
+      fmtPercent: F.pct,
+      getValue: (item) => item.value,
+      getShare: (item) => item.share,
+      totalLabel: 'Total portfolio',
+      showItemName: true,
+      chartLabel: 'Portfolio allocation by asset type',
+      layoutClass: 'investment-chart-layout portfolio-allocation-layout',
+      onSelect: (assetType) => { ui.portfolioAsset = assetType; },
     });
   }
   const monthlyReturn = $('#monthly-return-chart');

@@ -381,13 +381,13 @@ function renderAnalytics(p) {
   return `
   <div class="analytics-grid">
     <section class="card">
-      <h3>Total Return by Asset Type (%)</h3>
-      <p class="muted small">Includes realized sales and the current value of active holdings. Hover or focus a row for details.</p>
+      <h3>Total Return by Asset Type (ROI)</h3>
+      <p class="muted small">Includes realized sales and the current value of active holdings.</p>
       ${returnChart('totalReturn')}
     </section>
 
     <section class="card">
-      <h3>Annualized Return by Asset Type (%)</h3>
+      <h3>Annualized Return by Asset Type (XIRR)</h3>
       <p class="muted small">XIRR using dated purchases, sales, fees, and current holdings.</p>
       ${returnChart('annualizedReturn')}
     </section>
@@ -400,7 +400,6 @@ function renderAnalytics(p) {
         <input class="field" type="date" id="cash-flow-to" aria-label="Cash flow end date" max="${isoDay()}" value="${esc(ui.cashFlowTo)}" />
         <button class="btn activity-date-clear" type="button" data-clear-cash-flow-dates ${ui.cashFlowFrom || ui.cashFlowTo ? '' : 'disabled'}>Clear</button>
       </div>
-      <div class="muted small cash-flow-filter-hint">Select one date or set both ends of a date range.</div>
       <div id="cash-flow-chart" class="chart"></div>
     </section>
   </div>`;

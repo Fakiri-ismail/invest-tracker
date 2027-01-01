@@ -507,6 +507,13 @@ function renderLogin() {
 // ---- Rendering -------------------------------------------------------------
 
 const TITLES = { overview: 'InvestTrack', activity: 'Activity', analytics: 'Analytics', settings: 'Settings' };
+let chartWidthSignature = '';
+
+function getChartWidthSignature() {
+  return [...view.querySelectorAll('.chart')]
+    .map((chart) => `${chart.id}:${chart.clientWidth}`)
+    .join('|');
+}
 
 function render() {
   const signedIn = neon.state.authenticated;
@@ -533,12 +540,15 @@ function render() {
   $('#gear').hidden = ui.tab === 'settings';
   $('#action-menu-toggle').hidden = ui.tab === 'settings';
 
+  const portfolioChart = ui.tab === 'overview' ? $('#portfolio-allocation-chart') : null;
   view.innerHTML =
     ui.tab === 'overview' ? renderOverview(p)
     : ui.tab === 'activity' ? renderActivity(p)
     : ui.tab === 'analytics' ? renderAnalytics(p)
     : renderSettings();
 
+  const replacementChart = $('#portfolio-allocation-chart');
+  if (portfolioChart && replacementChart) replacementChart.replaceWith(portfolioChart);
   drawCharts(p);
 }
 
@@ -557,14 +567,27 @@ function drawCharts(p) {
   }
   const portfolioChart = $('#portfolio-allocation-chart');
   if (portfolioChart) {
-    interactiveDonut(portfolioChart, overviewPortfolioAllocation.items, {
-      total: overviewPortfolioAllocation.total,
-      selectedId: ui.portfolioAsset,
-      fmtMoney: F.money,
-      fmtPercent: F.pct,
-      chartLabel: 'Portfolio allocation by asset type',
-      onSelect: (assetType) => { ui.portfolioAsset = assetType; },
-    });
+    const { items, total } = overviewPortfolioAllocation;
+    const renderKey = JSON.stringify([
+      total,
+      F.money(total),
+      items.map((item) => [
+        item.assetId, item.name, item.value, item.share, item.color,
+        F.money(item.value), F.pct(item.share),
+      ]),
+      ui.portfolioAsset,
+    ]);
+    if (portfolioChart.dataset.renderKey !== renderKey) {
+      interactiveDonut(portfolioChart, items, {
+        total,
+        selectedId: ui.portfolioAsset,
+        fmtMoney: F.money,
+        fmtPercent: F.pct,
+        chartLabel: 'Portfolio allocation by asset type',
+        onSelect: (assetType) => { ui.portfolioAsset = assetType; },
+      });
+      portfolioChart.dataset.renderKey = renderKey;
+    }
   }
   const monthlyReturn = $('#monthly-return-chart');
   if (monthlyReturn) {
@@ -574,6 +597,7 @@ function drawCharts(p) {
     });
   }
   drawCashFlowChart(p.cashTxs);
+  chartWidthSignature = getChartWidthSignature();
 }
 
 function drawCashFlowChart(cashTxs) {
@@ -1302,7 +1326,11 @@ window.addEventListener('beforeinstallprompt', (e) => {
 let resizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => !sheetRoot.firstChild && render(), 150);
+  resizeTimer = setTimeout(() => {
+    if (sheetRoot.firstChild || chartWidthSignature === getChartWidthSignature()) return;
+    const { assets, txs, valuations, cashTxs } = store.get();
+    drawCharts(new Portfolio(assets, txs, valuations, cashTxs));
+  }, 150);
 });
 
 // Day change / returning to the app: refresh "today" based values.

@@ -27,6 +27,8 @@ const ui = {
   cashFlowTo: initialDateRange.to,
   monthlyReturnFrom: initialDateRange.from,
   monthlyReturnTo: initialDateRange.to,
+  monthlyCumulativeGainFrom: initialDateRange.from,
+  monthlyCumulativeGainTo: initialDateRange.to,
   search: '',
   breakdownFilter: 'etf',
   portfolioAsset: null,
@@ -76,7 +78,7 @@ function assetTypes(assets) {
   ];
 }
 
-function monthlyReturnItems(p, from, to) {
+function monthlyMetricItems(p, from, to, metric) {
   const now = new Date();
   const today = isoDay(now);
   const startFilter = from || to;
@@ -90,12 +92,20 @@ function monthlyReturnItems(p, from, to) {
   const lastMonth = `${endYear}-${String(endMonth).padStart(2, '0')}`;
   return p.monthlyReturns()
     .filter((record) => record.monthKey >= firstMonth && record.monthKey <= lastMonth &&
-      record.monthlyReturn !== null)
+      record[metric] !== null)
     .map((record) => ({
       label: F.monthNarrow(record.month),
       monthLabel: F.month(record.month),
-      v: record.monthlyReturn,
+      v: record[metric],
     }));
+}
+
+function monthlyReturnItems(p, from, to) {
+  return monthlyMetricItems(p, from, to, 'monthlyReturn');
+}
+
+function monthlyCumulativeGainItems(p, from, to) {
+  return monthlyMetricItems(p, from, to, 'cumulativeGain');
 }
 
 function valuationFreshnessNote(p) {
@@ -417,6 +427,20 @@ function renderAnalytics(p) {
       </div>
       <div id="monthly-return-chart" class="chart"></div>
     </section>
+
+    <section class="card">
+      <div class="head">
+        <div><h3>Monthly Cumulative Gain</h3><div class="muted small">Cumulative portfolio gain at each recorded month-end (€)</div></div>
+        <span id="monthly-cumulative-gain-period" class="muted small">Last 12 months</span>
+      </div>
+      <div class="activity-date-filter cash-flow-date-filter">
+        <input class="field" type="date" id="monthly-cumulative-gain-from" aria-label="Monthly cumulative gain start date" max="${isoDay()}" value="${esc(ui.monthlyCumulativeGainFrom)}" />
+        <span class="activity-date-to">To</span>
+        <input class="field" type="date" id="monthly-cumulative-gain-to" aria-label="Monthly cumulative gain end date" max="${isoDay()}" value="${esc(ui.monthlyCumulativeGainTo)}" />
+        <button class="btn activity-date-clear" type="button" data-clear-monthly-cumulative-gain-dates ${ui.monthlyCumulativeGainFrom || ui.monthlyCumulativeGainTo ? '' : 'disabled'}>Clear</button>
+      </div>
+      <div id="monthly-cumulative-gain-chart" class="chart"></div>
+    </section>
   </div>`;
 }
 
@@ -634,6 +658,7 @@ function drawCharts(p) {
     }
   }
   drawMonthlyReturnChart(p);
+  drawMonthlyCumulativeGainChart(p);
   drawCashFlowChart(p.cashTxs);
   chartWidthSignature = getChartWidthSignature();
 }
@@ -707,6 +732,38 @@ function drawMonthlyReturnChart(p) {
     emptyText: invalidRange
       ? 'Start date must be on or before end date.'
       : 'No monthly return data for this period',
+    hoverTooltip: true,
+  });
+}
+
+function drawMonthlyCumulativeGainChart(p) {
+  const chart = $('#monthly-cumulative-gain-chart');
+  if (!chart) return;
+
+  const { monthlyCumulativeGainFrom: from, monthlyCumulativeGainTo: to } = ui;
+  const invalidRange = from && to && from > to;
+  const singleDay = (from || to) && (!from || !to || from === to);
+  const defaultRange = (!from && !to) ||
+    (from === initialDateRange.from && to === initialDateRange.to);
+  const items = invalidRange ? [] : monthlyCumulativeGainItems(p, from, to);
+  const period = $('#monthly-cumulative-gain-period');
+  if (period) {
+    period.textContent = invalidRange ? 'Invalid date range'
+      : defaultRange ? 'Last 12 months'
+        : singleDay ? '1 day'
+          : `${items.length} month${items.length === 1 ? '' : 's'}`;
+  }
+  monthlyBars(chart, items.map((item) => ({
+    label: item.label,
+    monthLabel: item.monthLabel,
+    series: [{ key: 'cumulative-gain', label: 'Cumulative Gain', value: item.v }],
+  })), {
+    fmtY: F.compact,
+    fmtValue: F.money,
+    ariaLabel: 'Monthly cumulative gain',
+    emptyText: invalidRange
+      ? 'Start date must be on or before end date.'
+      : 'No cumulative gain data for this period',
     hoverTooltip: true,
   });
 }
@@ -1304,6 +1361,17 @@ document.addEventListener('click', async (e) => {
     drawMonthlyReturnChart(new Portfolio(assets, txs, valuations, cashTxs));
     return;
   }
+  const clearMonthlyCumulativeGainDates = t.closest('[data-clear-monthly-cumulative-gain-dates]');
+  if (clearMonthlyCumulativeGainDates) {
+    ui.monthlyCumulativeGainFrom = '';
+    ui.monthlyCumulativeGainTo = '';
+    $('#monthly-cumulative-gain-from').value = '';
+    $('#monthly-cumulative-gain-to').value = '';
+    clearMonthlyCumulativeGainDates.disabled = true;
+    const { assets, txs, valuations, cashTxs } = store.get();
+    drawMonthlyCumulativeGainChart(new Portfolio(assets, txs, valuations, cashTxs));
+    return;
+  }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
   const breakdownFilter = t.closest('[data-breakdown-filter]');
@@ -1416,6 +1484,15 @@ document.addEventListener('change', async (e) => {
     $('[data-clear-monthly-return-dates]').disabled = !ui.monthlyReturnFrom && !ui.monthlyReturnTo;
     const { assets, txs, valuations, cashTxs } = store.get();
     drawMonthlyReturnChart(new Portfolio(assets, txs, valuations, cashTxs));
+    return;
+  }
+  if (e.target.id === 'monthly-cumulative-gain-from' || e.target.id === 'monthly-cumulative-gain-to') {
+    ui.monthlyCumulativeGainFrom = $('#monthly-cumulative-gain-from').value;
+    ui.monthlyCumulativeGainTo = $('#monthly-cumulative-gain-to').value;
+    $('[data-clear-monthly-cumulative-gain-dates]').disabled =
+      !ui.monthlyCumulativeGainFrom && !ui.monthlyCumulativeGainTo;
+    const { assets, txs, valuations, cashTxs } = store.get();
+    drawMonthlyCumulativeGainChart(new Portfolio(assets, txs, valuations, cashTxs));
     return;
   }
   if (e.target.id === 'import-file') {

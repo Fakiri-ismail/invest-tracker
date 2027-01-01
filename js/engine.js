@@ -399,8 +399,11 @@ export class Portfolio {
       }
 
       const walletValuation = entries.reduce((sum, [, value]) => sum + value, 0);
-      const totalInvested = this.totalInvestedAt(tsOf(valuation.date));
-      if (!Number.isFinite(walletValuation) || !Number.isFinite(totalInvested)) {
+      const at = tsOf(valuation.date);
+      const cashBalance = this.cashBalance(at);
+      const totalInvested = this.totalInvestedAt(at);
+      if (!Number.isFinite(walletValuation) || !Number.isFinite(cashBalance) ||
+        !Number.isFinite(totalInvested)) {
         byMonth.set(monthKey, null);
         continue;
       }
@@ -408,8 +411,9 @@ export class Portfolio {
         monthKey,
         month: new Date(`${monthKey}-01T12:00:00`),
         walletValuation,
+        cashBalance,
         totalInvested,
-        cumulativeGain: walletValuation - totalInvested,
+        cumulativeGain: walletValuation + cashBalance - totalInvested,
       });
     }
 

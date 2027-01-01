@@ -23,6 +23,7 @@ const ui = {
 
 let F = makeFormatters(store.get().settings.currency);
 let deferredInstall = null;
+let loginInProgress = false;
 let overviewPortfolioAllocation = { items: [], total: 0 };
 
 // ---- Small view helpers -----------------------------------------------------
@@ -488,6 +489,18 @@ function renderSettings() {
   </section>`;
 }
 
+function passwordToggleIcon(visible) {
+  return visible
+    ? `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+        <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 2.1-.2"/>
+      </svg>`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>`;
+}
+
 function renderLogin() {
   const status = neon.state.kind === 'error'
     ? `<p class="warn small" role="alert">${esc(neon.state.msg)}</p>`
@@ -495,10 +508,17 @@ function renderLogin() {
   return `<section class="card empty">
     <div class="empty-ico">◔</div>
     <h2>Connect to InvestTrack</h2>
-    <p class="muted">Sign in with the private password configured for your Vercel deployment.</p>
-    <label class="lbl" for="app-password">App password</label>
-    <input id="app-password" class="field" type="password" autocomplete="current-password" maxlength="256" />
-    <button class="btn primary" data-act="neon-login" ${neon.state.ready ? '' : 'disabled'}>Connect to Neon</button>
+    <form id="login-form" class="login-form" novalidate>
+      <label class="lbl" for="app-password">App password</label>
+      <div class="password-field">
+        <input id="app-password" class="field" type="password" autocomplete="current-password" maxlength="256" />
+        <button type="button" class="password-toggle" data-act="toggle-login-password"
+          aria-label="Show password" aria-pressed="false">
+          ${passwordToggleIcon(false)}
+        </button>
+      </div>
+      <button type="submit" class="btn primary" ${neon.state.ready ? '' : 'disabled'}>Login</button>
+    </form>
     ${status}
     ${store.hasData() ? '<p class="muted small">This device has a local portfolio copy. It will be preserved and offered for import if the Neon database is empty.</p>' : ''}
   </section>`;
@@ -1156,6 +1176,29 @@ function afterSync(result) {
   render();
 }
 
+view.addEventListener('submit', async (event) => {
+  if (event.target.id !== 'login-form') return;
+  event.preventDefault();
+  if (loginInProgress) return;
+
+  const passwordInput = $('#app-password');
+  const loginButton = $('#login-form [type="submit"]');
+  if (!passwordInput || !loginButton || loginButton.disabled) return;
+
+  loginInProgress = true;
+  loginButton.disabled = true;
+  try {
+    await neon.connect(passwordInput.value);
+    if ($('#app-password')) $('#app-password').value = '';
+    ui.tab = 'overview';
+    render();
+  } finally {
+    loginInProgress = false;
+    const currentButton = $('#login-form [type="submit"]');
+    if (currentButton) currentButton.disabled = !neon.state.ready;
+  }
+});
+
 document.addEventListener('click', async (e) => {
   const t = e.target;
   if (!t.closest('.action-menu')) setActionMenu(false);
@@ -1226,13 +1269,18 @@ document.addEventListener('click', async (e) => {
   }
   const act = t.closest('[data-act]')?.dataset.act;
   if (!act) return;
-  if (act === 'neon-login') {
-    const password = $('#app-password').value;
-    await neon.connect(password);
-    if ($('#app-password')) $('#app-password').value = '';
-    ui.tab = 'overview';
-    render();
-  } else if (!neon.state.authenticated) return;
+  if (act === 'toggle-login-password') {
+    const passwordInput = $('#app-password');
+    if (!passwordInput) return;
+    const showPassword = passwordInput.type === 'password';
+    passwordInput.type = showPassword ? 'text' : 'password';
+    const toggle = t.closest('[data-act="toggle-login-password"]');
+    toggle.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
+    toggle.setAttribute('aria-pressed', String(showPassword));
+    toggle.innerHTML = passwordToggleIcon(showPassword);
+    return;
+  }
+  if (!neon.state.authenticated) return;
   else if (act === 'add') openSheet();
   else if (act === 'goto-settings') { ui.tab = 'settings'; render(); window.scrollTo(0, 0); }
   else if (act === 'export') exportBackup();

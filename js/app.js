@@ -108,6 +108,31 @@ function monthlyCumulativeGainItems(p, from, to) {
   return monthlyMetricItems(p, from, to, 'cumulativeGain');
 }
 
+function setFormulaTooltipOpen(wrapper, open) {
+  wrapper.classList.toggle('is-open', open);
+  wrapper.querySelector('[data-formula-info-toggle]').setAttribute('aria-expanded', String(open));
+  if (open) positionFormulaTooltip(wrapper);
+}
+
+function positionFormulaTooltip(wrapper) {
+  const tooltip = wrapper.querySelector('.formula-tooltip');
+  const wrapperRect = wrapper.getBoundingClientRect();
+  const tooltipWidth = tooltip.getBoundingClientRect().width;
+  const left = wrapper.classList.contains('formula-info-right')
+    ? wrapperRect.right - tooltipWidth
+    : wrapperRect.left;
+  const minShift = 16 - left;
+  const maxShift = window.innerWidth - 16 - left - tooltipWidth;
+  const shift = Math.max(minShift, Math.min(0, maxShift));
+  wrapper.style.setProperty('--formula-tooltip-shift-x', `${shift}px`);
+}
+
+function closeFormulaTooltips() {
+  document.querySelectorAll('.formula-info.is-open').forEach((wrapper) => {
+    setFormulaTooltipOpen(wrapper, false);
+  });
+}
+
 function valuationFreshnessNote(p) {
   const valuation = p.valuationAt();
   const latestTransaction = p.txs[p.txs.length - 1];
@@ -416,7 +441,13 @@ function renderAnalytics(p) {
 
     <section class="card">
       <div class="head">
-        <div><h3>Monthly Return</h3><div class="muted small">Monthly Return = Current Cumulative Gain - Previous Month Cumulative Gain (€)</div></div>
+        <div>
+          <h3>Monthly Return <span class="formula-info formula-info-right">
+            <button class="formula-info-trigger" type="button" data-formula-info-toggle aria-label="Monthly Return formula" aria-expanded="false" aria-describedby="monthly-return-formula">ⓘ</button>
+            <span class="formula-tooltip" id="monthly-return-formula" role="tooltip">Monthly Return = Current Cumulative Gain - Previous Month Cumulative Gain (€)</span>
+          </span></h3>
+          <div class="muted small">Monthly change in cumulative investment gain (€)</div>
+        </div>
         <span id="monthly-return-period" class="muted small">Last 12 months</span>
       </div>
       <div class="activity-date-filter cash-flow-date-filter">
@@ -430,7 +461,13 @@ function renderAnalytics(p) {
 
     <section class="card">
       <div class="head">
-        <div><h3>Monthly Cumulative Gain</h3><div class="muted small">Cumulative Gain = (Wallet Valuation + Cash Balance) − (Total Deposits − Total Withdrawals) (€)</div></div>
+        <div>
+          <h3>Monthly Cumulative Gain <span class="formula-info">
+            <button class="formula-info-trigger" type="button" data-formula-info-toggle aria-label="Monthly Cumulative Gain formula" aria-expanded="false" aria-describedby="monthly-cumulative-gain-formula">ⓘ</button>
+            <span class="formula-tooltip" id="monthly-cumulative-gain-formula" role="tooltip">Cumulative Gain = (Wallet Valuation + Cash Balance) − Total Invested (€)</span>
+          </span></h3>
+          <div class="muted small">Cumulative portfolio gain at each recorded month-end (€)</div>
+        </div>
         <span id="monthly-cumulative-gain-period" class="muted small">Last 12 months</span>
       </div>
       <div class="activity-date-filter cash-flow-date-filter">
@@ -1311,6 +1348,15 @@ view.addEventListener('submit', async (event) => {
 document.addEventListener('click', async (e) => {
   const t = e.target;
   if (!t.closest('.action-menu')) setActionMenu(false);
+  const formulaInfoToggle = t.closest('[data-formula-info-toggle]');
+  if (formulaInfoToggle) {
+    const wrapper = formulaInfoToggle.closest('.formula-info');
+    const shouldOpen = !wrapper.classList.contains('is-open');
+    closeFormulaTooltips();
+    setFormulaTooltipOpen(wrapper, shouldOpen);
+    return;
+  }
+  if (!t.closest('.formula-info')) closeFormulaTooltips();
   if (t.closest('#action-menu-toggle')) {
     const shouldOpen = $('#action-menu').hidden;
     setActionMenu(shouldOpen, shouldOpen);
@@ -1434,7 +1480,20 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.addEventListener('focusin', (event) => {
+  if (!event.target.closest('.formula-info')) closeFormulaTooltips();
+});
+
+document.addEventListener('pointerover', (event) => {
+  const wrapper = event.target.closest('.formula-info');
+  if (wrapper && !wrapper.contains(event.relatedTarget)) positionFormulaTooltip(wrapper);
+});
+
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.querySelector('.formula-info.is-open')) {
+    closeFormulaTooltips();
+    return;
+  }
   const button = $('#action-menu-toggle');
   const menu = $('#action-menu');
   if (event.key === 'Escape' && !menu.hidden) {

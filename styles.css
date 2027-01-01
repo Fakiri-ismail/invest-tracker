@@ -92,6 +92,30 @@ main.wide { max-width: 1120px; }
 .card .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
 .card .head h3 { margin: 0; }
 .card.list { padding: 4px 16px; }
+.formula-info { position: relative; display: inline-flex; margin-left: 4px; vertical-align: middle; }
+.formula-info-trigger {
+  display: inline-grid; place-items: center; width: 24px; height: 24px;
+  border: 1px solid var(--line); border-radius: 50%; color: var(--muted);
+  font-size: 0.8rem; line-height: 1; vertical-align: middle;
+}
+.formula-info-trigger:hover, .formula-info-trigger:focus-visible { color: var(--text); border-color: var(--muted); outline: none; }
+.formula-tooltip {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 20;
+  width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); color: var(--text);
+  font-size: 0.75rem; font-weight: 500; line-height: 1.45; text-align: left;
+  white-space: normal; overflow-wrap: anywhere;
+  visibility: hidden; opacity: 0; transform: translate(var(--formula-tooltip-shift-x, 0px), -2px); pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+.formula-info-right .formula-tooltip { left: auto; right: 0; }
+.formula-info.is-open .formula-tooltip {
+  visibility: visible; opacity: 1; transform: translate(var(--formula-tooltip-shift-x, 0px), 0); pointer-events: auto;
+}
+@media (hover: hover) {
+  .formula-info:hover .formula-tooltip { visibility: visible; opacity: 1; transform: translate(var(--formula-tooltip-shift-x, 0px), 0); pointer-events: auto; }
+}
 
 .hero {
   position: relative; overflow: hidden; isolation: isolate;

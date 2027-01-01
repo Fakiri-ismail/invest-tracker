@@ -252,8 +252,8 @@ function renderOverview(p) {
         </div>
       </div>
       <div class="portfolio-chips">
-        <div class="chip ${gainClass(s.totalGain)}">Return ${F.signed(s.totalGain)}   (${F.pctSigned(s.ret)})</div>
-        <div class="chip ${gainClass(p.cashBalance())}">Cash ${F.money(p.cashBalance())}</div>
+        <div class="chip ${gainClass(s.totalGain)}" id="hero-return-chip">Return ${F.signed(s.totalGain)}   (${F.pctSigned(s.ret)})</div>
+        <div class="chip ${gainClass(p.cashBalance())}" id="hero-cash-chip">Cash ${F.money(p.cashBalance())}</div>
       </div>
     </div>
     ${s.hasValuation ? '' : '<p class="muted small" style="margin-top:8px">Update Wallet Valuation to record current values.</p>'}
@@ -586,6 +586,8 @@ function drawCharts(p) {
   if (hero) {
     const s = p.summary();
     const label = $('#hero-label'), value = $('#hero-value');
+    const returnChip = $('#hero-return-chip');
+    const cashChip = $('#hero-cash-chip');
     lineChart(hero, p.series(ui.heroRange), {
       height: 170,
       fmtX: (timestamp) => F.date(new Date(timestamp)),
@@ -595,6 +597,15 @@ function drawCharts(p) {
           ? `${F.date(new Date(pt.t))} - Total Invested: ${F.money(pt.i)}`
           : 'Total portfolio';
         value.textContent = F.money(pt ? pt.v : s.value);
+        const totalGain = pt ? pt.gain : s.totalGain;
+        const returnRate = pt ? pt.ret : s.ret;
+        const cash = pt ? pt.cash : p.cashBalance();
+        returnChip.textContent = pt && totalGain === null
+          ? 'Return N/A'
+          : `Return ${F.signed(totalGain)}   (${F.pctSigned(returnRate)})`;
+        returnChip.className = `chip ${gainClass(totalGain)}`;
+        cashChip.textContent = `Cash ${F.money(cash)}`;
+        cashChip.className = `chip ${gainClass(cash)}`;
       },
     });
   }

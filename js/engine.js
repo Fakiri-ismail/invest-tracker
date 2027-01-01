@@ -454,12 +454,25 @@ export class Portfolio {
       .filter((valuation) => valuation.date >= start && valuation.date <= end)
       .map((valuation) => {
         const t = tsOf(valuation.date);
-        const summary = this.summary(t);
+        const hasValues = valuation.values && typeof valuation.values === 'object' &&
+          !Array.isArray(valuation.values);
+        const values = hasValues ? valuation.values : {};
         const investmentValue = this.types.reduce(
-          (sum, type) => sum + (Number(valuation.values[type]) || 0),
+          (sum, type) => sum + (Number(values[type]) || 0),
           0,
         );
-        return { t, v: investmentValue + this.cashBalance(t), i: summary.invested };
+        const cash = this.cashBalance(t);
+        const invested = this.totalInvestedAt(t);
+        const v = investmentValue + cash;
+        const heldTypes = assetTypesHeldAt(this.assets, this.txs, valuation.date);
+        const hasHistoricalValuation = hasValues &&
+          Object.values(values).every((value) => Number.isFinite(value) && value >= 0) &&
+          heldTypes.every((type) =>
+            Object.prototype.hasOwnProperty.call(values, type) &&
+            Number.isFinite(values[type]) && values[type] >= 0);
+        const gain = hasHistoricalValuation ? v - invested : null;
+        const ret = gain === null ? null : invested > 0 ? gain / invested : 0;
+        return { t, v, i: invested, gain, ret, cash };
       });
   }
 

@@ -123,6 +123,7 @@ export function lineChart(el, points, opts = {}) {
       }
     });
   });
+  svg.addEventListener('pointerleave', () => showPoint(-1));
 }
 
 /** Interactive donut with a legend and selected-slice details. */

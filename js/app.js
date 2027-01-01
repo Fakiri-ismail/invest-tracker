@@ -23,8 +23,8 @@ const ui = {
   filter: 'all',
   activityFrom: initialDateRange.from,
   activityTo: initialDateRange.to,
-  cashFlowFrom: '',
-  cashFlowTo: '',
+  cashFlowFrom: initialDateRange.from,
+  cashFlowTo: initialDateRange.to,
   monthlyReturnFrom: initialDateRange.from,
   monthlyReturnTo: initialDateRange.to,
   search: '',
@@ -644,10 +644,12 @@ function drawCashFlowChart(cashTxs) {
   const invalidRange = ui.cashFlowFrom && ui.cashFlowTo && ui.cashFlowFrom > ui.cashFlowTo;
   const singleDay = (ui.cashFlowFrom || ui.cashFlowTo) &&
     (!ui.cashFlowFrom || !ui.cashFlowTo || ui.cashFlowFrom === ui.cashFlowTo);
+  const defaultRange = (!ui.cashFlowFrom && !ui.cashFlowTo) ||
+    (ui.cashFlowFrom === initialDateRange.from && ui.cashFlowTo === initialDateRange.to);
   const period = $('#cash-flow-period');
   if (period) {
     period.textContent = invalidRange ? 'Invalid date range'
-      : !ui.cashFlowFrom && !ui.cashFlowTo ? 'Last 12 months'
+      : defaultRange ? 'Last 12 months'
         : singleDay ? '1 day'
           : `${months.length} month${months.length === 1 ? '' : 's'}`;
   }

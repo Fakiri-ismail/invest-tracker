@@ -417,13 +417,19 @@ function renderAnalytics(p) {
   return `
   <div class="analytics-grid">
     <section class="card">
-      <h3>Total Return by Asset Type (ROI)</h3>
+      <h3>Total Return by Asset Type (ROI) <span class="formula-info">
+        <button class="formula-info-trigger" type="button" data-formula-info-toggle aria-label="Total Return by Asset Type formula" aria-expanded="false" aria-describedby="asset-roi-formula">ⓘ</button>
+        <span class="formula-tooltip" id="asset-roi-formula" role="tooltip">ROI = (Current Value − Total Invested) ÷ Total Invested × 100%.</span>
+      </span></h3>
       <p class="muted small">Includes realized sales and the current value of active holdings.</p>
       ${returnChart('totalReturn')}
     </section>
 
     <section class="card">
-      <h3>Annualized Return by Asset Type (XIRR)</h3>
+      <h3>Annualized Return by Asset Type (XIRR) <span class="formula-info formula-info-right">
+        <button class="formula-info-trigger" type="button" data-formula-info-toggle aria-label="Annualized Return by Asset Type formula" aria-expanded="false" aria-describedby="asset-xirr-formula">ⓘ</button>
+        <span class="formula-tooltip" id="asset-xirr-formula" role="tooltip">XIRR solves Σ[Cash Flowᵢ ÷ (1 + r)^((Dateᵢ − Start Date)/365)] = 0.</span>
+      </span></h3>
       <p class="muted small">XIRR using dated purchases, sales, fees, and current holdings.</p>
       ${returnChart('annualizedReturn')}
     </section>

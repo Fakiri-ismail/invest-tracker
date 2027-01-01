@@ -1,6 +1,6 @@
 import { CLASSES, KINDS, RANGES, Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashFlow, cashLedgerValid, isoDay, monthlyCashFlow } from './engine.js';
 import { makeFormatters, esc, gainClass } from './format.js';
-import { lineChart, interactiveDonut, bars, monthlyBars } from './charts.js';
+import { lineChart, interactiveDonut, monthlyBars } from './charts.js';
 import * as store from './store.js';
 import * as neon from './neon.js';
 
@@ -8,14 +8,25 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const sheetRoot = $('#sheet-root');
 
+function defaultDateRange() {
+  const to = new Date();
+  return {
+    from: isoDay(new Date(to.getFullYear(), to.getMonth() - 11, 1)),
+    to: isoDay(to),
+  };
+}
+
+const initialDateRange = defaultDateRange();
 const ui = {
   tab: 'overview',
   heroRange: '6M',
   filter: 'all',
-  activityFrom: '',
-  activityTo: '',
+  activityFrom: initialDateRange.from,
+  activityTo: initialDateRange.to,
   cashFlowFrom: '',
   cashFlowTo: '',
+  monthlyReturnFrom: initialDateRange.from,
+  monthlyReturnTo: initialDateRange.to,
   search: '',
   breakdownFilter: 'etf',
   portfolioAsset: null,
@@ -65,21 +76,33 @@ function assetTypes(assets) {
   ];
 }
 
-function monthlyReturnItems(p, months = 12) {
+function monthlyReturnItems(p, from, to) {
   const now = new Date();
-  return Array.from({ length: months }, (_, index) => {
-    const month = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
+  const today = isoDay(now);
+  const startFilter = from || to;
+  const endDate = to || from || today;
+  const startDate = startFilter || isoDay(new Date(now.getFullYear(), now.getMonth() - 11, 1));
+  if (startDate > endDate) return [];
+
+  const [startYear, startMonth] = startDate.slice(0, 7).split('-').map(Number);
+  const [endYear, endMonth] = endDate.slice(0, 7).split('-').map(Number);
+  const items = [];
+  for (let month = new Date(startYear, startMonth - 1, 1);
+    month <= new Date(endYear, endMonth - 1, 1);
+    month.setMonth(month.getMonth() + 1)) {
     const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
     const previousEnd = new Date(month.getFullYear(), month.getMonth(), 0, 23, 59, 59, 999).getTime();
     const monthEnd = Math.min(
       new Date(month.getFullYear(), month.getMonth() + 1, 0, 23, 59, 59, 999).getTime(),
       Date.now(),
     );
-    return {
+    items.push({
       label: F.monthNarrow(monthStart),
+      monthLabel: F.month(monthStart),
       v: p.summary(monthEnd).totalGain - p.summary(previousEnd).totalGain,
-    };
-  });
+    });
+  }
+  return items;
 }
 
 function valuationFreshnessNote(p) {
@@ -261,7 +284,13 @@ function renderOverview(p) {
   <section class="card">
     <div class="head">
       <div><h3>Portfolio monthly return</h3><div class="muted small">Monthly change in cumulative investment gain (€)</div></div>
-      <span class="muted small">12 months</span>
+      <span id="monthly-return-period" class="muted small">Last 12 months</span>
+    </div>
+    <div class="activity-date-filter cash-flow-date-filter">
+      <input class="field" type="date" id="monthly-return-from" aria-label="Monthly return start date" max="${isoDay()}" value="${esc(ui.monthlyReturnFrom)}" />
+      <span class="activity-date-to">To</span>
+      <input class="field" type="date" id="monthly-return-to" aria-label="Monthly return end date" max="${isoDay()}" value="${esc(ui.monthlyReturnTo)}" />
+      <button class="btn activity-date-clear" type="button" data-clear-monthly-return-dates ${ui.monthlyReturnFrom || ui.monthlyReturnTo ? '' : 'disabled'}>Clear</button>
     </div>
     <div id="monthly-return-chart" class="chart"></div>
   </section>
@@ -600,13 +629,7 @@ function drawCharts(p) {
       portfolioChart.dataset.renderKey = renderKey;
     }
   }
-  const monthlyReturn = $('#monthly-return-chart');
-  if (monthlyReturn) {
-    bars(monthlyReturn, monthlyReturnItems(p), {
-      fmtY: F.compact,
-      ariaLabel: 'Monthly change in cumulative investment gain',
-    });
-  }
+  drawMonthlyReturnChart(p);
   drawCashFlowChart(p.cashTxs);
   chartWidthSignature = getChartWidthSignature();
 }
@@ -647,6 +670,37 @@ function drawCashFlowChart(cashTxs) {
       ? 'Start date must be on or before end date.'
       : 'No cash activity in this period',
     emptyWhenZero: !hasActivity,
+  });
+}
+
+function drawMonthlyReturnChart(p) {
+  const chart = $('#monthly-return-chart');
+  if (!chart) return;
+
+  const { monthlyReturnFrom: from, monthlyReturnTo: to } = ui;
+  const invalidRange = from && to && from > to;
+  const singleDay = (from || to) && (!from || !to || from === to);
+  const defaultRange = (!from && !to) ||
+    (from === initialDateRange.from && to === initialDateRange.to);
+  const items = invalidRange ? [] : monthlyReturnItems(p, from, to);
+  const period = $('#monthly-return-period');
+  if (period) {
+    period.textContent = invalidRange ? 'Invalid date range'
+      : defaultRange ? 'Last 12 months'
+        : singleDay ? '1 day'
+          : `${items.length} month${items.length === 1 ? '' : 's'}`;
+  }
+  monthlyBars(chart, items.map((item) => ({
+    label: item.label,
+    monthLabel: item.monthLabel,
+    series: [{ key: 'return', label: 'Monthly Return', value: item.v }],
+  })), {
+    fmtY: F.compact,
+    fmtValue: F.money,
+    ariaLabel: 'Portfolio monthly return',
+    emptyText: invalidRange
+      ? 'Start date must be on or before end date.'
+      : 'No monthly return data for this period',
   });
 }
 
@@ -1232,6 +1286,17 @@ document.addEventListener('click', async (e) => {
     drawCashFlowChart(store.get().cashTxs);
     return;
   }
+  const clearMonthlyReturnDates = t.closest('[data-clear-monthly-return-dates]');
+  if (clearMonthlyReturnDates) {
+    ui.monthlyReturnFrom = '';
+    ui.monthlyReturnTo = '';
+    $('#monthly-return-from').value = '';
+    $('#monthly-return-to').value = '';
+    clearMonthlyReturnDates.disabled = true;
+    const { assets, txs, valuations, cashTxs } = store.get();
+    drawMonthlyReturnChart(new Portfolio(assets, txs, valuations, cashTxs));
+    return;
+  }
   const fl = t.closest('[data-filter]');
   if (fl) { ui.filter = fl.dataset.filter; return render(); }
   const breakdownFilter = t.closest('[data-breakdown-filter]');
@@ -1336,6 +1401,14 @@ document.addEventListener('change', async (e) => {
     ui.cashFlowTo = $('#cash-flow-to').value;
     $('[data-clear-cash-flow-dates]').disabled = !ui.cashFlowFrom && !ui.cashFlowTo;
     drawCashFlowChart(store.get().cashTxs);
+    return;
+  }
+  if (e.target.id === 'monthly-return-from' || e.target.id === 'monthly-return-to') {
+    ui.monthlyReturnFrom = $('#monthly-return-from').value;
+    ui.monthlyReturnTo = $('#monthly-return-to').value;
+    $('[data-clear-monthly-return-dates]').disabled = !ui.monthlyReturnFrom && !ui.monthlyReturnTo;
+    const { assets, txs, valuations, cashTxs } = store.get();
+    drawMonthlyReturnChart(new Portfolio(assets, txs, valuations, cashTxs));
     return;
   }
   if (e.target.id === 'import-file') {

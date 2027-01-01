@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, monthlyCashFlow, xirr } from '../js/engine.js';
+import { Portfolio, assetTypeBreakdown, assetTypePerformance, assetTypesHeldAt, cashLedgerValid, isoDay, monthlyCashFlow, tsOf, xirr } from '../js/engine.js';
 
 test('monthly cash flow filters dates, excludes null withdrawals, and preserves explicit zero', () => {
   const transactions = [
@@ -221,6 +221,44 @@ test('portfolio cash and return include investment settlements without double-co
   assert.equal(summary.invested, 1000);
   assert.equal(summary.totalGain, 135);
   assert.equal(summary.ret, 0.135);
+});
+
+test('portfolio series includes only recorded wallet valuation dates within the selected range', () => {
+  const today = new Date();
+  const todayKey = isoDay(today);
+  const yearStart = new Date(today.getFullYear(), 0, 1);
+  const previousYearDay = new Date(yearStart);
+  previousYearDay.setDate(previousYearDay.getDate() - 1);
+  const previousYearKey = isoDay(previousYearDay);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowKey = isoDay(tomorrow);
+  const portfolio = new Portfolio(
+    [{ id: 'stock', name: 'Stock', cls: 'stocks' }],
+    [],
+    [
+      { id: 'before-ytd', date: previousYearKey, values: { stocks: 100 } },
+      { id: 'today-first', date: todayKey, values: { stocks: 120 } },
+      { id: 'today-second', date: todayKey, values: { stocks: 130 } },
+      { id: 'future', date: tomorrowKey, values: { stocks: 200 } },
+    ],
+    [{ id: 'deposit', kind: 'deposit', amount: 10, date: previousYearKey }],
+  );
+
+  const all = portfolio.series('All');
+  assert.deepEqual(all.map((point) => isoDay(new Date(point.t))), [
+    previousYearKey,
+    todayKey,
+    todayKey,
+  ]);
+  assert.deepEqual(all.map((point) => point.t), [
+    tsOf(previousYearKey),
+    tsOf(todayKey),
+    tsOf(todayKey),
+  ]);
+  assert.deepEqual(all.map((point) => point.v), [110, 130, 140]);
+  assert.deepEqual(portfolio.series('YTD').map((point) => point.v), [130, 140]);
+  assert.ok(all.every((point) => point.i === 10));
 });
 
 test('cash withdrawals reduce net contributions but are not portfolio losses', () => {

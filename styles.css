@@ -128,10 +128,10 @@ main.wide { max-width: 1120px; }
 .chart-selection-dismiss:hover, .chart-selection-dismiss:focus-visible { background: rgba(255, 255, 255, 0.08); outline: 2px solid var(--mint); }
 .line-value { fill: none; stroke: var(--mint); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .line-invested { fill: none; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.line-point { fill: var(--mint); stroke: var(--card); stroke-width: 2; cursor: pointer; transition: transform 120ms ease, filter 120ms ease; transform-box: fill-box; transform-origin: center; }
+.line-point:hover, .line-point:focus-visible, .line-point.is-active, .line-point.is-selected { transform: scale(1.45); filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.3)); outline: none; }
 .grid { stroke: rgba(255, 255, 255, 0.08); }
 .axis { fill: rgba(255, 255, 255, 0.55); font-size: 10px; }
-.rule { stroke: rgba(255, 255, 255, 0.3); }
-.dot { fill: var(--mint); stroke: var(--card); stroke-width: 2; }
 
 .range { display: flex; gap: 4px; padding: 4px; background: rgba(255, 255, 255, 0.06); border-radius: 99px; margin-top: 12px; }
 .range button { flex: 1; padding: 7px 0; border-radius: 99px; font-size: 0.75rem; font-weight: 700; color: var(--muted); transition: background 0.25s, color 0.25s; }
@@ -340,7 +340,6 @@ body { background: var(--bg); color: var(--text); }
 .line-invested { stroke: rgba(23, 37, 28, 0.4); }
 .grid { stroke: rgba(23, 37, 28, 0.1); }
 .axis { fill: rgba(23, 37, 28, 0.62); }
-.rule { stroke: rgba(23, 37, 28, 0.3); }
 .legend i.dash { border-top-color: rgba(23, 37, 28, 0.45); }
 .range, .pill, .seg { background-color: #edf4ef; }
 .range button.on, .pill.on { background: var(--mint); color: #fff; }

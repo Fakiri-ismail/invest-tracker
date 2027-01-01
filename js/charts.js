@@ -25,7 +25,7 @@ function curve(pts, move = true) {
  */
 export function lineChart(el, points, opts = {}) {
   const { height = 170, axes = false, band = false, fmtY = String, fmtX = String, onHover } = opts;
-  if (points.length < 2) {
+  if (!points.length) {
     el.innerHTML = '<div class="chart-empty">Not enough data for this period</div>';
     return;
   }
@@ -40,19 +40,28 @@ export function lineChart(el, points, opts = {}) {
   const pad = (hi - lo) * 0.1;
   lo -= pad; hi += pad;
 
-  const X = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - padR);
+  const X = (t) => t0 === t1
+    ? padL + (W - padL - padR) / 2
+    : padL + ((t - t0) / (t1 - t0)) * (W - padL - padR);
   const Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
 
   const vPts = points.map((p) => [X(p.t), Y(p.v)]);
   const iPts = points.map((p) => [X(p.t), Y(p.i)]);
   const gA = nid('ga');
 
-  let fill;
-  if (band) {
-    fill = `${curve(vPts)} ${curve([...iPts].reverse(), false)} Z`;
-  } else {
-    fill = `${curve(vPts)} L${vPts[vPts.length - 1][0].toFixed(1)},${H - padB} L${vPts[0][0].toFixed(1)},${H - padB} Z`;
+  let fill = '';
+  if (points.length > 1) {
+    if (band) {
+      fill = `${curve(vPts)} ${curve([...iPts].reverse(), false)} Z`;
+    } else {
+      fill = `${curve(vPts)} L${vPts[vPts.length - 1][0].toFixed(1)},${H - padB} L${vPts[0][0].toFixed(1)},${H - padB} Z`;
+    }
   }
+
+  const markers = points.map((point, index) => `<circle class="line-point" data-point-index="${index}"
+    cx="${X(point.t)}" cy="${Y(point.v)}" r="4.5"
+    ${onHover ? `tabindex="0" role="button" aria-pressed="false" aria-label="${escapeSvg(`${fmtX(point.t)}: ${fmtY(point.v)}`)}"` : ''}/>`
+  ).join('');
 
   let grid = '';
   if (axes) {
@@ -70,7 +79,7 @@ export function lineChart(el, points, opts = {}) {
   }
 
   el.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Portfolio value over time">
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="${onHover ? 'group' : 'img'}" aria-label="Portfolio value over time">
       <defs>
         <linearGradient id="${gA}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color="${band ? '#16834A' : '#57B875'}" stop-opacity="${band ? 0.45 : 0.35}"/>
@@ -78,41 +87,42 @@ export function lineChart(el, points, opts = {}) {
         </linearGradient>
       </defs>
       ${grid}
-      <path d="${fill}" fill="url(#${gA})"/>
+      ${fill ? `<path d="${fill}" fill="url(#${gA})"/>` : ''}
       <path d="${curve(iPts)}" class="line-invested"/>
       <path d="${curve(vPts)}" class="line-value"/>
-      <g class="cross" style="display:none">
-        <line y1="${padT}" y2="${H - padB}" class="rule"/>
-        <circle r="5" class="dot"/>
-      </g>
+      ${markers}
     </svg>`;
 
   if (!onHover) return;
   const svg = el.querySelector('svg');
-  const cross = svg.querySelector('.cross');
-  const rule = cross.querySelector('.rule');
-  const dot = cross.querySelector('.dot');
-
-  const move = (ev) => {
-    const rect = svg.getBoundingClientRect();
-    const x = ((ev.clientX - rect.left) / rect.width) * W;
-    let best = 0, bd = Infinity;
-    points.forEach((p, i) => {
-      const d = Math.abs(X(p.t) - x);
-      if (d < bd) { bd = d; best = i; }
+  const pointMarkers = [...svg.querySelectorAll('.line-point')];
+  let selectedIndex = -1;
+  const showPoint = (index) => {
+    pointMarkers.forEach((marker, markerIndex) => {
+      marker.classList.toggle('is-active', markerIndex === index);
+      marker.classList.toggle('is-selected', markerIndex === selectedIndex);
+      marker.setAttribute('aria-pressed', String(markerIndex === selectedIndex));
     });
-    const p = points[best];
-    cross.style.display = '';
-    rule.setAttribute('x1', X(p.t)); rule.setAttribute('x2', X(p.t));
-    dot.setAttribute('cx', X(p.t)); dot.setAttribute('cy', Y(p.v));
-    onHover(p);
+    onHover(index < 0 ? null : points[index]);
   };
-  const leave = () => { cross.style.display = 'none'; onHover(null); };
-  svg.addEventListener('pointerdown', move);
-  svg.addEventListener('pointermove', move);
-  svg.addEventListener('pointerleave', leave);
-  svg.addEventListener('pointercancel', leave);
-  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') leave(); });
+  pointMarkers.forEach((marker, index) => {
+    const restoreSelection = () => showPoint(selectedIndex);
+    marker.addEventListener('pointerenter', () => showPoint(index));
+    marker.addEventListener('pointerleave', restoreSelection);
+    marker.addEventListener('focus', () => showPoint(index));
+    marker.addEventListener('blur', restoreSelection);
+    marker.addEventListener('click', () => {
+      selectedIndex = selectedIndex === index ? -1 : index;
+      showPoint(index);
+    });
+    marker.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        selectedIndex = selectedIndex === index ? -1 : index;
+        showPoint(index);
+      }
+    });
+  });
 }
 
 /** Interactive donut with a legend and selected-slice details. */

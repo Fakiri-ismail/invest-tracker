@@ -376,21 +376,26 @@ export class Portfolio {
       case '3M': d.setMonth(d.getMonth() - 3); break;
       case '6M': d.setMonth(d.getMonth() - 6); break;
       case '1Y': d.setFullYear(d.getFullYear() - 1); break;
+      case 'YTD': return new Date(d.getFullYear(), 0, 1).getTime();
       default: return this.earliest ?? new Date().setMonth(d.getMonth() - 1);
     }
     return d.getTime();
   }
 
-  series(range, n = 40) {
-    const start = this.rangeStart(range);
-    const end = Date.now();
-    if (!(start < end)) return [];
-    const step = (end - start) / (n - 1);
-    return Array.from({ length: n }, (_, i) => {
-      const t = i === n - 1 ? end : start + step * i;
-      const s = this.summary(t);
-      return { t, v: s.value, i: s.invested };
-    });
+  series(range) {
+    const start = isoDay(new Date(this.rangeStart(range)));
+    const end = isoDay();
+    return this.valuations
+      .filter((valuation) => valuation.date >= start && valuation.date <= end)
+      .map((valuation) => {
+        const t = tsOf(valuation.date);
+        const summary = this.summary(t);
+        const investmentValue = this.types.reduce(
+          (sum, type) => sum + (Number(valuation.values[type]) || 0),
+          0,
+        );
+        return { t, v: investmentValue + this.cashBalance(t), i: summary.invested };
+      });
   }
 
   allocation() {

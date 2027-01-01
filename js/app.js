@@ -65,19 +65,6 @@ function assetTypes(assets) {
   ];
 }
 
-function portfolioSeries(p, range, count = 40) {
-  if (range !== 'YTD') return p.series(range, count);
-  const start = new Date(new Date().getFullYear(), 0, 1).getTime();
-  const end = Date.now();
-  if (start >= end) return [];
-  const step = (end - start) / (count - 1);
-  return Array.from({ length: count }, (_, index) => {
-    const t = index === count - 1 ? end : start + step * index;
-    const summary = p.summary(t);
-    return { t, v: summary.value, i: summary.invested };
-  });
-}
-
 function monthlyReturnItems(p, months = 12) {
   const now = new Date();
   return Array.from({ length: months }, (_, index) => {
@@ -577,8 +564,10 @@ function drawCharts(p) {
   if (hero) {
     const s = p.summary();
     const label = $('#hero-label'), value = $('#hero-value');
-    lineChart(hero, portfolioSeries(p, ui.heroRange), {
+    lineChart(hero, p.series(ui.heroRange), {
       height: 170,
+      fmtX: (timestamp) => F.date(new Date(timestamp)),
+      fmtY: F.money,
       onHover: (pt) => {
         label.textContent = pt ? F.date(new Date(pt.t)) : 'Total portfolio';
         value.textContent = F.money(pt ? pt.v : s.value);

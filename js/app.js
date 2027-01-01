@@ -569,7 +569,9 @@ function drawCharts(p) {
       fmtX: (timestamp) => F.date(new Date(timestamp)),
       fmtY: F.money,
       onHover: (pt) => {
-        label.textContent = pt ? F.date(new Date(pt.t)) : 'Total portfolio';
+        label.textContent = pt
+          ? `${F.date(new Date(pt.t))} - Total Invested: ${F.money(pt.i)}`
+          : 'Total portfolio';
         value.textContent = F.money(pt ? pt.v : s.value);
       },
     });

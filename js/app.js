@@ -86,23 +86,16 @@ function monthlyReturnItems(p, from, to) {
 
   const [startYear, startMonth] = startDate.slice(0, 7).split('-').map(Number);
   const [endYear, endMonth] = endDate.slice(0, 7).split('-').map(Number);
-  const items = [];
-  for (let month = new Date(startYear, startMonth - 1, 1);
-    month <= new Date(endYear, endMonth - 1, 1);
-    month.setMonth(month.getMonth() + 1)) {
-    const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-    const previousEnd = new Date(month.getFullYear(), month.getMonth(), 0, 23, 59, 59, 999).getTime();
-    const monthEnd = Math.min(
-      new Date(month.getFullYear(), month.getMonth() + 1, 0, 23, 59, 59, 999).getTime(),
-      Date.now(),
-    );
-    items.push({
-      label: F.monthNarrow(monthStart),
-      monthLabel: F.month(monthStart),
-      v: p.summary(monthEnd).totalGain - p.summary(previousEnd).totalGain,
-    });
-  }
-  return items;
+  const firstMonth = `${startYear}-${String(startMonth).padStart(2, '0')}`;
+  const lastMonth = `${endYear}-${String(endMonth).padStart(2, '0')}`;
+  return p.monthlyReturns()
+    .filter((record) => record.monthKey >= firstMonth && record.monthKey <= lastMonth &&
+      record.monthlyReturn !== null)
+    .map((record) => ({
+      label: F.monthNarrow(record.month),
+      monthLabel: F.month(record.month),
+      v: record.monthlyReturn,
+    }));
 }
 
 function valuationFreshnessNote(p) {
@@ -703,6 +696,7 @@ function drawMonthlyReturnChart(p) {
     emptyText: invalidRange
       ? 'Start date must be on or before end date.'
       : 'No monthly return data for this period',
+    hoverTooltip: true,
   });
 }
 

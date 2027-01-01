@@ -261,6 +261,38 @@ test('portfolio series includes only recorded wallet valuation dates within the 
   assert.ok(all.every((point) => point.i === 10));
 });
 
+test('monthly returns use historical wallet valuations and skip months without a consecutive baseline', () => {
+  const portfolio = new Portfolio(
+    [
+      { id: 'stock', name: 'Stock', cls: 'stocks' },
+      { id: 'crypto', name: 'Crypto', cls: 'crypto' },
+    ],
+    [{ id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 242, fees: 0, date: '2025-05-01' }],
+    [
+      { id: 'august', date: '2025-08-31', values: { stocks: 400 } },
+      { id: 'june', date: '2025-06-30', values: { stocks: 302 } },
+      { id: 'may', date: '2025-05-31', values: { stocks: 214 } },
+    ],
+    [
+      { id: 'may-deposit', kind: 'deposit', amount: 242, date: '2025-05-01' },
+      { id: 'june-deposit', kind: 'deposit', amount: 80, date: '2025-06-01' },
+    ],
+  );
+
+  assert.equal(portfolio.summary(tsOf('2025-05-31')).totalGain, 0);
+  assert.deepEqual(portfolio.monthlyReturns().map((record) => ({
+    monthKey: record.monthKey,
+    walletValuation: record.walletValuation,
+    totalInvested: record.totalInvested,
+    cumulativeGain: record.cumulativeGain,
+    monthlyReturn: record.monthlyReturn,
+  })), [
+    { monthKey: '2025-05', walletValuation: 214, totalInvested: 242, cumulativeGain: -28, monthlyReturn: -28 },
+    { monthKey: '2025-06', walletValuation: 302, totalInvested: 322, cumulativeGain: -20, monthlyReturn: 8 },
+    { monthKey: '2025-08', walletValuation: 400, totalInvested: 322, cumulativeGain: 78, monthlyReturn: null },
+  ]);
+});
+
 test('cash withdrawals reduce net contributions but are not portfolio losses', () => {
   const portfolio = new Portfolio([], [], [], [
     { id: 'deposit-1', kind: 'deposit', amount: 1000, date: '2025-01-01' },

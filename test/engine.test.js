@@ -297,7 +297,10 @@ test('monthly returns use historical wallet valuations and skip months without a
       { id: 'stock', name: 'Stock', cls: 'stocks' },
       { id: 'crypto', name: 'Crypto', cls: 'crypto' },
     ],
-    [{ id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 242, fees: 0, date: '2025-05-01' }],
+    [
+      { id: 'stock-buy-may', assetId: 'stock', kind: 'buy', amount: 242, fees: 0, date: '2025-05-01' },
+      { id: 'stock-buy-june', assetId: 'stock', kind: 'buy', amount: 80, fees: 0, date: '2025-06-02' },
+    ],
     [
       { id: 'august', date: '2025-08-31', values: { stocks: 400 } },
       { id: 'june', date: '2025-06-30', values: { stocks: 302 } },
@@ -313,13 +316,42 @@ test('monthly returns use historical wallet valuations and skip months without a
   assert.deepEqual(portfolio.monthlyReturns().map((record) => ({
     monthKey: record.monthKey,
     walletValuation: record.walletValuation,
+    cashBalance: record.cashBalance,
     totalInvested: record.totalInvested,
     cumulativeGain: record.cumulativeGain,
     monthlyReturn: record.monthlyReturn,
   })), [
-    { monthKey: '2025-05', walletValuation: 214, totalInvested: 242, cumulativeGain: -28, monthlyReturn: -28 },
-    { monthKey: '2025-06', walletValuation: 302, totalInvested: 322, cumulativeGain: -20, monthlyReturn: 8 },
-    { monthKey: '2025-08', walletValuation: 400, totalInvested: 322, cumulativeGain: 78, monthlyReturn: null },
+    { monthKey: '2025-05', walletValuation: 214, cashBalance: 0, totalInvested: 242, cumulativeGain: -28, monthlyReturn: -28 },
+    { monthKey: '2025-06', walletValuation: 302, cashBalance: 0, totalInvested: 322, cumulativeGain: -20, monthlyReturn: 8 },
+    { monthKey: '2025-08', walletValuation: 400, cashBalance: 0, totalInvested: 322, cumulativeGain: 78, monthlyReturn: null },
+  ]);
+});
+
+test('monthly returns include cash and avoid treating sales held as cash as losses', () => {
+  const portfolio = new Portfolio(
+    [{ id: 'stock', name: 'Stock', cls: 'stocks' }],
+    [
+      { id: 'buy', assetId: 'stock', kind: 'buy', amount: 800, fees: 0, date: '2025-01-02' },
+      { id: 'sell', assetId: 'stock', kind: 'sell', amount: 100, fees: 0, date: '2025-02-10' },
+    ],
+    [
+      { id: 'january', date: '2025-01-31', values: { stocks: 800 } },
+      { id: 'february', date: '2025-02-28', values: { stocks: 700 } },
+      { id: 'march', date: '2025-03-31', values: { stocks: 750 } },
+    ],
+    [{ id: 'deposit', kind: 'deposit', amount: 1000, date: '2025-01-01' }],
+  );
+
+  assert.deepEqual(portfolio.monthlyReturns().map((record) => ({
+    monthKey: record.monthKey,
+    walletValuation: record.walletValuation,
+    cashBalance: record.cashBalance,
+    cumulativeGain: record.cumulativeGain,
+    monthlyReturn: record.monthlyReturn,
+  })), [
+    { monthKey: '2025-01', walletValuation: 800, cashBalance: 200, cumulativeGain: 0, monthlyReturn: 0 },
+    { monthKey: '2025-02', walletValuation: 700, cashBalance: 300, cumulativeGain: 0, monthlyReturn: 0 },
+    { monthKey: '2025-03', walletValuation: 750, cashBalance: 300, cumulativeGain: 50, monthlyReturn: 50 },
   ]);
 });
 

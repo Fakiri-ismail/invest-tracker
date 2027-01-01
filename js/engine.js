@@ -312,6 +312,14 @@ export class Portfolio {
     return externalFlows + investmentFlows;
   }
 
+  totalInvestedAt(at = Date.now()) {
+    const throughDate = isoDay(new Date(at));
+    return this.cashTxs.reduce((total, transaction) => {
+      if (transaction.date > throughDate) return total;
+      return total + (transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
+    }, 0);
+  }
+
   valuationAt(at = Date.now()) {
     let latest = null;
     for (const valuation of this.valuations) {
@@ -355,10 +363,7 @@ export class Portfolio {
     const investmentValue = this.types.reduce((sum, type) => sum + (Number(values[type]) || 0), 0);
     const cashBalance = this.cashBalance(at);
     const value = investmentValue + cashBalance;
-    const invested = this.cashTxs.reduce((sum, transaction) => {
-      if (transaction.date > isoDay(new Date(at))) return sum;
-      return sum + (transaction.kind === 'deposit' ? transaction.amount : -transaction.amount);
-    }, 0);
+    const invested = this.totalInvestedAt(at);
     const totalGain = hasValuation ? value - invested : 0;
     return {
       value,
@@ -367,6 +372,66 @@ export class Portfolio {
       ret: hasValuation && invested > 0 ? totalGain / invested : 0,
       hasValuation,
     };
+  }
+
+  monthlyReturns() {
+    const byMonth = new Map();
+    const today = isoDay();
+    const valuations = [...this.valuations].sort((a, b) => a.date.localeCompare(b.date));
+
+    for (const valuation of valuations) {
+      if (valuation.date > today) continue;
+      const monthKey = valuation.date.slice(0, 7);
+      const values = valuation.values;
+      const entries = values && typeof values === 'object' && !Array.isArray(values)
+        ? Object.entries(values)
+        : [];
+      const heldTypes = assetTypesHeldAt(this.assets, this.txs, valuation.date);
+      const valid = entries.length > 0 &&
+        entries.every(([, value]) => Number.isFinite(value) && value >= 0) &&
+        heldTypes.length > 0 &&
+        heldTypes.every((type) =>
+          Object.prototype.hasOwnProperty.call(values, type) &&
+          Number.isFinite(values[type]) && values[type] >= 0);
+      if (!valid) {
+        byMonth.set(monthKey, null);
+        continue;
+      }
+
+      const walletValuation = entries.reduce((sum, [, value]) => sum + value, 0);
+      const totalInvested = this.totalInvestedAt(tsOf(valuation.date));
+      if (!Number.isFinite(walletValuation) || !Number.isFinite(totalInvested)) {
+        byMonth.set(monthKey, null);
+        continue;
+      }
+      byMonth.set(monthKey, {
+        monthKey,
+        month: new Date(`${monthKey}-01T12:00:00`),
+        walletValuation,
+        totalInvested,
+        cumulativeGain: walletValuation - totalInvested,
+      });
+    }
+
+    const monthlyRecords = [...byMonth.entries()].sort(([left], [right]) => left.localeCompare(right));
+    const results = [];
+    let firstAvailable = true;
+    let previous = null;
+    for (const [monthKey, record] of monthlyRecords) {
+      if (!record) {
+        previous = null;
+        continue;
+      }
+      const monthlyReturn = firstAvailable
+        ? record.cumulativeGain
+        : previous && monthIndex(monthKey) === monthIndex(previous.monthKey) + 1
+          ? record.cumulativeGain - previous.cumulativeGain
+          : null;
+      results.push({ ...record, monthlyReturn });
+      firstAvailable = false;
+      previous = record;
+    }
+    return results;
   }
 
   rangeStart(range) {

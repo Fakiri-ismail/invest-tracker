@@ -362,6 +362,7 @@ export function monthlyBars(el, items, {
   ariaLabel = 'Monthly values',
   emptyText = 'No data for this period',
   emptyWhenZero = false,
+  hoverTooltip = false,
 } = {}) {
   if (!items.length) {
     monthlySelections.delete(el.id);
@@ -412,7 +413,8 @@ export function monthlyBars(el, items, {
         height="${barHeight.toFixed(1)}" rx="3" fill="${fill}" aria-hidden="true"/>
         <rect class="monthly-bar-hit" data-month-index="${index}" data-series-key="${escapeSvg(series.key)}"
         x="${targetX.toFixed(1)}" y="${padT}" width="${targetWidth.toFixed(1)}" height="${H - padT - padB}"
-        fill="transparent" tabindex="0" role="button" aria-pressed="false" aria-label="${escapeSvg(accessibleLabel)}"/>`;
+        fill="transparent" tabindex="0" role="button" aria-pressed="false" aria-label="${escapeSvg(accessibleLabel)}">
+        ${hoverTooltip ? `<title>${escapeSvg(accessibleLabel)}</title>` : ''}</rect>`;
     });
     if (index % 2 === (items.length % 2 === 0 ? 1 : 0)) {
       out += `<text x="${center.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="axis">${escapeSvg(item.label)}</text>`;

@@ -416,7 +416,7 @@ function renderAnalytics(p) {
 
     <section class="card">
       <div class="head">
-        <div><h3>Portfolio monthly return</h3><div class="muted small">Monthly change in cumulative investment gain (€)</div></div>
+        <div><h3>Monthly Return</h3><div class="muted small">Monthly Return = Current Cumulative Gain - Previous Month Cumulative Gain (€)</div></div>
         <span id="monthly-return-period" class="muted small">Last 12 months</span>
       </div>
       <div class="activity-date-filter cash-flow-date-filter">
@@ -430,7 +430,7 @@ function renderAnalytics(p) {
 
     <section class="card">
       <div class="head">
-        <div><h3>Monthly Cumulative Gain</h3><div class="muted small">Cumulative portfolio gain at each recorded month-end (€)</div></div>
+        <div><h3>Monthly Cumulative Gain</h3><div class="muted small">Cumulative Gain = (Wallet Valuation + Cash Balance) − (Total Deposits − Total Withdrawals) (€)</div></div>
         <span id="monthly-cumulative-gain-period" class="muted small">Last 12 months</span>
       </div>
       <div class="activity-date-filter cash-flow-date-filter">
@@ -728,7 +728,7 @@ function drawMonthlyReturnChart(p) {
   })), {
     fmtY: F.compact,
     fmtValue: F.money,
-    ariaLabel: 'Portfolio monthly return',
+    ariaLabel: 'Monthly Return',
     emptyText: invalidRange
       ? 'Start date must be on or before end date.'
       : 'No monthly return data for this period',

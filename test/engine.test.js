@@ -261,6 +261,36 @@ test('portfolio series includes only recorded wallet valuation dates within the 
   assert.ok(all.every((point) => point.i === 10));
 });
 
+test('portfolio series includes historical return and cash for each recorded valuation', () => {
+  const portfolio = new Portfolio(
+    [
+      { id: 'stock', name: 'Stock', cls: 'stocks' },
+      { id: 'crypto', name: 'Crypto', cls: 'crypto' },
+    ],
+    [
+      { id: 'stock-buy', assetId: 'stock', kind: 'buy', amount: 80, fees: 2, date: '2025-05-10' },
+      { id: 'crypto-buy', assetId: 'crypto', kind: 'buy', amount: 100, fees: 1, date: '2025-06-15' },
+    ],
+    [
+      { id: 'may', date: '2025-05-31', values: { stocks: 95 } },
+      { id: 'june', date: '2025-06-30', values: { stocks: 95, crypto: 105 } },
+      { id: 'july-incomplete', date: '2025-07-31', values: { stocks: 94 } },
+    ],
+    [
+      { id: 'may-deposit', kind: 'deposit', amount: 100, date: '2025-05-01' },
+      { id: 'june-deposit', kind: 'deposit', amount: 200, date: '2025-06-01' },
+    ],
+  );
+  const points = portfolio.series('All');
+
+  assert.equal(portfolio.summary(tsOf('2025-05-31')).totalGain, 0);
+  assert.deepEqual(points.map(({ t, v, i, gain, ret, cash }) => ({ t, v, i, gain, ret, cash })), [
+    { t: tsOf('2025-05-31'), v: 113, i: 100, gain: 13, ret: 0.13, cash: 18 },
+    { t: tsOf('2025-06-30'), v: 317, i: 300, gain: 17, ret: 17 / 300, cash: 117 },
+    { t: tsOf('2025-07-31'), v: 211, i: 300, gain: null, ret: null, cash: 117 },
+  ]);
+});
+
 test('monthly returns use historical wallet valuations and skip months without a consecutive baseline', () => {
   const portfolio = new Portfolio(
     [

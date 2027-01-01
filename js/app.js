@@ -244,10 +244,10 @@ function renderOverview(p) {
   <section class="hero">
     <div class="portfolio-heading">
       <div>
-        <div class="muted" id="hero-label">Total portfolio</div>
+        <div class="muted" id="hero-label">Portfolio value</div>
         <div class="hero-v" id="hero-value">${F.money(s.value)}</div>
         <div class="wallet-value-date muted small">
-          <span>Last Wallet Value Date</span>
+          <span>Last Update:</span>
           <b>${latestValuation ? F.date(latestValuation.date) : 'No wallet value recorded'}</b>
         </div>
       </div>
@@ -273,20 +273,6 @@ function renderOverview(p) {
 
     <section id="portfolio-breakdown" class="card">${renderPortfolioBreakdown(p)}</section>
   </div>
-
-  <section class="card">
-    <div class="head">
-      <div><h3>Portfolio monthly return</h3><div class="muted small">Monthly change in cumulative investment gain (€)</div></div>
-      <span id="monthly-return-period" class="muted small">Last 12 months</span>
-    </div>
-    <div class="activity-date-filter cash-flow-date-filter">
-      <input class="field" type="date" id="monthly-return-from" aria-label="Monthly return start date" max="${isoDay()}" value="${esc(ui.monthlyReturnFrom)}" />
-      <span class="activity-date-to">To</span>
-      <input class="field" type="date" id="monthly-return-to" aria-label="Monthly return end date" max="${isoDay()}" value="${esc(ui.monthlyReturnTo)}" />
-      <button class="btn activity-date-clear" type="button" data-clear-monthly-return-dates ${ui.monthlyReturnFrom || ui.monthlyReturnTo ? '' : 'disabled'}>Clear</button>
-    </div>
-    <div id="monthly-return-chart" class="chart"></div>
-  </section>
   `;
 }
 
@@ -416,6 +402,20 @@ function renderAnalytics(p) {
         <button class="btn activity-date-clear" type="button" data-clear-cash-flow-dates ${ui.cashFlowFrom || ui.cashFlowTo ? '' : 'disabled'}>Clear</button>
       </div>
       <div id="cash-flow-chart" class="chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="head">
+        <div><h3>Portfolio monthly return</h3><div class="muted small">Monthly change in cumulative investment gain (€)</div></div>
+        <span id="monthly-return-period" class="muted small">Last 12 months</span>
+      </div>
+      <div class="activity-date-filter cash-flow-date-filter">
+        <input class="field" type="date" id="monthly-return-from" aria-label="Monthly return start date" max="${isoDay()}" value="${esc(ui.monthlyReturnFrom)}" />
+        <span class="activity-date-to">To</span>
+        <input class="field" type="date" id="monthly-return-to" aria-label="Monthly return end date" max="${isoDay()}" value="${esc(ui.monthlyReturnTo)}" />
+        <button class="btn activity-date-clear" type="button" data-clear-monthly-return-dates ${ui.monthlyReturnFrom || ui.monthlyReturnTo ? '' : 'disabled'}>Clear</button>
+      </div>
+      <div id="monthly-return-chart" class="chart"></div>
     </section>
   </div>`;
 }
@@ -595,7 +595,7 @@ function drawCharts(p) {
       onHover: (pt) => {
         label.textContent = pt
           ? `${F.date(new Date(pt.t))} - Total Invested: ${F.money(pt.i)}`
-          : 'Total portfolio';
+          : 'Portfolio value';
         value.textContent = F.money(pt ? pt.v : s.value);
         const totalGain = pt ? pt.gain : s.totalGain;
         const returnRate = pt ? pt.ret : s.ret;

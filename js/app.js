@@ -137,6 +137,65 @@ function cashRow(transaction) {
   </button>`;
 }
 
+function renderPortfolioBreakdown(p) {
+  const { assets } = store.get();
+  const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
+  const breakdownFilterTypes = [...new Set(['etf', ...assetTypes(assets)])];
+  if (!breakdownFilterTypes.includes(ui.breakdownFilter)) {
+    ui.breakdownFilter = 'etf';
+  }
+  const visibleBreakdownRows = breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
+  const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const breakdownActivity = new Map();
+  for (const transaction of p.txs) {
+    const asset = byId.get(transaction.assetId);
+    if (!asset?.cls || transaction.date > isoDay()) continue;
+    const activity = breakdownActivity.get(asset.cls) || { buys: 0, sells: 0 };
+    if (transaction.kind === 'buy') activity.buys += 1;
+    else if (transaction.kind === 'sell') activity.sells += 1;
+    breakdownActivity.set(asset.cls, activity);
+  }
+
+  return `
+    <div class="head"><div><h3>Portfolio breakdown</h3></div></div>
+    <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
+      ${breakdownFilterTypes.map((type) => `<button type="button" class="pill ${ui.breakdownFilter === type ? 'on' : ''}" data-breakdown-filter="${esc(type)}" aria-pressed="${ui.breakdownFilter === type}">${esc(classInfo(type).title)}</button>`).join('')}
+    </div>
+    ${breakdown.rows.length ? `
+      <div class="asset-summary-grid">
+        ${visibleBreakdownRows.map((row) => {
+          const info = classInfo(row.type);
+          const share = breakdown.total.currentValue > 0 ? row.currentValue / breakdown.total.currentValue : 0;
+          const activity = breakdownActivity.get(row.type) || { buys: 0, sells: 0 };
+          return `<details class="asset-summary-card">
+            <summary>
+              <div class="asset-summary-top">${icon(info.glyph, info.color)}
+                <div class="grow"><div class="t">${esc(info.title)}</div><div class="muted small">Asset type</div></div>
+                <span class="asset-summary-chevron" aria-hidden="true">⌄</span>
+              </div>
+              <div class="asset-summary-value"><span class="muted small">Current Value</span><strong class="num">${F.money(row.currentValue)}</strong></div>
+              <div class="asset-allocation">
+                <div class="asset-allocation-label"><span class="muted small">Portfolio allocation</span><b class="num">${F.pct(share)}</b></div>
+                <div class="asset-allocation-track"><i style="width:${Math.min(share * 100, 100)}%;--allocation-color:${info.color}"></i></div>
+              </div>
+              <div class="asset-summary-metrics">
+                <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num">${F.money(row.bought)}</b></div>
+                <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num">${F.money(row.sold)}</b></div>
+                <div><span><i aria-hidden="true">€</i>ROI (€)</span><b class="num ${row.roiEur === null ? '' : gainClass(row.roiEur)}">${row.roiEur === null ? 'N/A' : F.signed(row.roiEur)}</b></div>
+                <div><span><i aria-hidden="true">%</i>ROI (%)</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
+              </div>
+            </summary>
+            <div class="asset-summary-details">
+              <span>Transactions <b>${activity.buys} buys · ${activity.sells} sells</b></span>
+              <span>Net sale proceeds <b class="num ${gainClass(row.sold - row.sellFees)}">${F.money(row.sold - row.sellFees)}</b></span>
+            </div>
+          </details>`;
+        }).join('')}
+      </div>
+      ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
+      ` : '<p class="muted small">No investment transactions yet.</p>'}`;
+}
+
 // ---- Views -----------------------------------------------------------------
 
 function renderOverview(p) {
@@ -153,12 +212,6 @@ function renderOverview(p) {
   const s = p.summary();
   const alloc = p.allocation();
   const sortedAlloc = [...alloc].sort((a, b) => b.share - a.share);
-  const breakdown = assetTypeBreakdown(p.assets, p.txs, p.valuesAt());
-  const breakdownFilterTypes = [...new Set(['etf', ...assetTypes(assets)])];
-  if (!breakdownFilterTypes.includes(ui.breakdownFilter)) {
-    ui.breakdownFilter = 'etf';
-  }
-  const visibleBreakdownRows = breakdown.rows.filter((row) => row.type === ui.breakdownFilter);
   const cumulativeFees = p.txs.reduce((sum, transaction) => sum + (transaction.fees || 0), 0);
   const allocationColors = new Map();
   let customColorIndex = 0;
@@ -176,16 +229,6 @@ function renderOverview(p) {
       color: allocationColors.get(item.cls),
     })),
   };
-  const byId = new Map(assets.map((a) => [a.id, a]));
-  const breakdownActivity = new Map();
-  for (const transaction of p.txs) {
-    const asset = byId.get(transaction.assetId);
-    if (!asset?.cls || transaction.date > isoDay()) continue;
-    const activity = breakdownActivity.get(asset.cls) || { buys: 0, sells: 0 };
-    if (transaction.kind === 'buy') activity.buys += 1;
-    else if (transaction.kind === 'sell') activity.sells += 1;
-    breakdownActivity.set(asset.cls, activity);
-  }
   return `
   ${backupBanner()}
   <div class="overview-kpis">
@@ -224,45 +267,7 @@ function renderOverview(p) {
         : 'Cash is tracked separately. Add an investment to see allocation.'}</p>`}
     </section>
 
-    <section class="card">
-    <div class="head"><div><h3>Portfolio breakdown</h3></div></div>
-    <div class="pills asset-summary-filters" role="group" aria-label="Filter by asset type">
-      ${breakdownFilterTypes.map((type) => `<button type="button" class="pill ${ui.breakdownFilter === type ? 'on' : ''}" data-breakdown-filter="${esc(type)}" aria-pressed="${ui.breakdownFilter === type}">${esc(classInfo(type).title)}</button>`).join('')}
-    </div>
-    ${breakdown.rows.length ? `
-      <div class="asset-summary-grid">
-        ${visibleBreakdownRows.map((row) => {
-          const info = classInfo(row.type);
-          const share = breakdown.total.currentValue > 0 ? row.currentValue / breakdown.total.currentValue : 0;
-          const activity = breakdownActivity.get(row.type) || { buys: 0, sells: 0 };
-          return `<details class="asset-summary-card">
-            <summary>
-              <div class="asset-summary-top">${icon(info.glyph, info.color)}
-                <div class="grow"><div class="t">${esc(info.title)}</div><div class="muted small">Asset type</div></div>
-                <span class="asset-summary-chevron" aria-hidden="true">⌄</span>
-              </div>
-              <div class="asset-summary-value"><span class="muted small">Current Value</span><strong class="num">${F.money(row.currentValue)}</strong></div>
-              <div class="asset-allocation">
-                <div class="asset-allocation-label"><span class="muted small">Portfolio allocation</span><b class="num">${F.pct(share)}</b></div>
-                <div class="asset-allocation-track"><i style="width:${Math.min(share * 100, 100)}%;--allocation-color:${info.color}"></i></div>
-              </div>
-              <div class="asset-summary-metrics">
-                <div><span><i aria-hidden="true">↓</i>Total Bought</span><b class="num">${F.money(row.bought)}</b></div>
-                <div><span><i aria-hidden="true">↑</i>Total Sold</span><b class="num">${F.money(row.sold)}</b></div>
-                <div><span><i aria-hidden="true">€</i>ROI (€)</span><b class="num ${row.roiEur === null ? '' : gainClass(row.roiEur)}">${row.roiEur === null ? 'N/A' : F.signed(row.roiEur)}</b></div>
-                <div><span><i aria-hidden="true">%</i>ROI (%)</span><b class="num ${row.roi === null ? '' : gainClass(row.roi)}">${row.roi === null ? 'N/A' : F.pctSigned(row.roi)}</b></div>
-              </div>
-            </summary>
-            <div class="asset-summary-details">
-              <span>Transactions <b>${activity.buys} buys · ${activity.sells} sells</b></span>
-              <span>Net sale proceeds <b class="num ${gainClass(row.sold - row.sellFees)}">${F.money(row.sold - row.sellFees)}</b></span>
-            </div>
-          </details>`;
-        }).join('')}
-      </div>
-      ${visibleBreakdownRows.length ? '' : `<p class="muted small">No historical transactions for ${esc(classInfo(ui.breakdownFilter).title)} yet.</p>`}
-      ` : '<p class="muted small">No investment transactions yet.</p>'}
-  </section>
+    <section id="portfolio-breakdown" class="card">${renderPortfolioBreakdown(p)}</section>
   </div>
 
   <section class="card">
@@ -1174,7 +1179,14 @@ document.addEventListener('click', async (e) => {
   const breakdownFilter = t.closest('[data-breakdown-filter]');
   if (breakdownFilter) {
     ui.breakdownFilter = breakdownFilter.dataset.breakdownFilter;
-    return render();
+    const { assets, txs, valuations, cashTxs } = store.get();
+    const p = new Portfolio(assets, txs, valuations, cashTxs);
+    const breakdown = $('#portfolio-breakdown');
+    breakdown.innerHTML = renderPortfolioBreakdown(p);
+    [...breakdown.querySelectorAll('[data-breakdown-filter]')]
+      .find((button) => button.dataset.breakdownFilter === ui.breakdownFilter)
+      ?.focus({ preventScroll: true });
+    return;
   }
   const cashEdit = t.closest('[data-edit-cash]');
   if (cashEdit) {
